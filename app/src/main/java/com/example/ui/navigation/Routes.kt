@@ -14,6 +14,7 @@ object Routes {
 
     const val SEND = "send"
     const val RECEIVE = "receive"
+    const val RECEIVE_HISTORY = "receive_history"
     const val COIN_DETAIL = "coin_detail/{assetId}"
 
     fun coinDetail(assetId: String): String = "coin_detail/$assetId"

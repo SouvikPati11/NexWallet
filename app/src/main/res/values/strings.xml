@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">NexWallet</string>
     <string name="app_tagline">Your Crypto. Your Control.</string>
-    <string name="demo_mode_badge">Demo / Testnet Mode</string>
-    <string name="mainnet_disabled_notice">Live mainnet broadcasting is disabled while security and integration tests are in progress.</string>
+    <string name="network_mode_badge">Mainnet Read-Only</string>
+    <string name="mainnet_disabled_notice">Live mainnet outbound broadcasting is disabled until signing, construction, and security tests are verified.</string>
     <string name="action_get_started">Get Started</string>
     <string name="action_sign_in">Sign In</string>
     <string name="action_next">Next</string>

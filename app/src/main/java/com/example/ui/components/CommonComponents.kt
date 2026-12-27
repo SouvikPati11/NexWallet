@@ -65,6 +65,7 @@ fun GradientPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     height: Dp = 54.dp,
+    icon: ImageVector? = null,
     testTag: String? = null
 ) {
     val brush = if (enabled) {
@@ -99,12 +100,26 @@ fun GradientPrimaryButton(
                 .background(brush = brush, shape = RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -188,14 +203,16 @@ fun NexTopBar(
 }
 
 @Composable
-fun DemoTestnetBadge(
-    label: String = "Demo / Testnet",
+fun NetworkModeBadge(
+    label: String = "Mainnet • Read-Only",
+    tint: Color = NexWarning,
+    containerColor: Color = NexTheme.colors.warningContainer,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(NexTheme.colors.warningContainer)
+            .background(containerColor)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -204,13 +221,14 @@ fun DemoTestnetBadge(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(NexWarning)
+                .background(tint)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = NexWarning,
-            fontWeight = FontWeight.SemiBold
+            color = tint,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }

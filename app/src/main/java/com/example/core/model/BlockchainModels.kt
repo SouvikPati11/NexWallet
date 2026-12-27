@@ -3,8 +3,9 @@ package com.example.core.model
 import androidx.compose.runtime.Immutable
 
 /**
- * Supported blockchains. Architecture is modular to support Solana, Polygon, and other
- * EVM/non-EVM chains in future milestones.
+ * Supported Mainnet blockchains in NexWallet.
+ * Mainnet read-only balances, fees, and incoming transaction history use real public providers.
+ * Mainnet transaction broadcasting stays strictly gated until signing & security tests pass.
  */
 enum class BlockchainNetwork(
     val id: String,
@@ -13,9 +14,10 @@ enum class BlockchainNetwork(
     val nativeSymbol: String,
     val derivationPath: String,
     val tokenStandard: String?,
-    val isEnabled: Boolean = true,
-    val isTestnet: Boolean = true,
-    val testnetName: String
+    val explorerName: String,
+    val addressExplorerBase: String,
+    val txExplorerBase: String,
+    val mainnetBroadcastingEnabled: Boolean = false
 ) {
     BITCOIN(
         id = "btc",
@@ -24,7 +26,9 @@ enum class BlockchainNetwork(
         nativeSymbol = "BTC",
         derivationPath = "m/84'/0'/0'/0/0",
         tokenStandard = null,
-        testnetName = "Bitcoin Testnet4"
+        explorerName = "Mempool.space",
+        addressExplorerBase = "https://mempool.space/address/",
+        txExplorerBase = "https://mempool.space/tx/"
     ),
     ETHEREUM(
         id = "eth",
@@ -33,7 +37,9 @@ enum class BlockchainNetwork(
         nativeSymbol = "ETH",
         derivationPath = "m/44'/60'/0'/0/0",
         tokenStandard = "ERC20",
-        testnetName = "Ethereum Sepolia"
+        explorerName = "Etherscan",
+        addressExplorerBase = "https://etherscan.io/address/",
+        txExplorerBase = "https://etherscan.io/tx/"
     ),
     BNB_SMART_CHAIN(
         id = "bsc",
@@ -42,7 +48,9 @@ enum class BlockchainNetwork(
         nativeSymbol = "BNB",
         derivationPath = "m/44'/60'/0'/0/0",
         tokenStandard = "BEP20",
-        testnetName = "BSC Testnet"
+        explorerName = "BscScan",
+        addressExplorerBase = "https://bscscan.com/address/",
+        txExplorerBase = "https://bscscan.com/tx/"
     ),
     TRON(
         id = "tron",
@@ -51,25 +59,49 @@ enum class BlockchainNetwork(
         nativeSymbol = "TRX",
         derivationPath = "m/44'/195'/0'/0/0",
         tokenStandard = "TRC20",
-        testnetName = "TRON Shasta Testnet"
+        explorerName = "TronScan",
+        addressExplorerBase = "https://tronscan.org/#/address/",
+        txExplorerBase = "https://tronscan.org/#/transaction/"
+    ),
+    SOLANA(
+        id = "sol",
+        displayName = "Solana",
+        shortName = "SOL",
+        nativeSymbol = "SOL",
+        derivationPath = "m/44'/501'/0'/0'",
+        tokenStandard = "SPL",
+        explorerName = "Solscan",
+        addressExplorerBase = "https://solscan.io/account/",
+        txExplorerBase = "https://solscan.io/tx/"
     )
 }
 
-data class PlannedNetwork(
-    val name: String,
+/**
+ * Supported display fiat currencies. DEFAULT = USD ($).
+ */
+enum class FiatCurrency(
+    val code: String,
+    val displayName: String,
     val symbol: String,
-    val standard: String,
-    val status: String = "Architecture Ready"
-)
+    val apiParam: String,
+    val defaultDecimals: Int = 2
+) {
+    USD("USD", "US Dollar", "\$", "usd", 2),
+    INR("INR", "Indian Rupee", "₹", "inr", 2),
+    EUR("EUR", "Euro", "€", "eur", 2),
+    GBP("GBP", "British Pound", "£", "gbp", 2),
+    AED("AED", "UAE Dirham", "AED ", "aed", 2),
+    CAD("CAD", "Canadian Dollar", "CA\$", "cad", 2),
+    AUD("AUD", "Australian Dollar", "A\$", "aud", 2),
+    JPY("JPY", "Japanese Yen", "¥", "jpy", 0),
+    CHF("CHF", "Swiss Franc", "CHF ", "chf", 2),
+    SGD("SGD", "Singapore Dollar", "S\$", "sgd", 2);
 
-val PlannedFutureNetworks = listOf(
-    PlannedNetwork("Solana", "SOL", "SPL", "Planned"),
-    PlannedNetwork("Polygon", "POL", "ERC20", "Planned")
-)
-
-enum class FiatCurrency(val code: String, val symbol: String, val apiParam: String) {
-    USD("USD", "\$", "usd"),
-    INR("INR", "₹", "inr")
+    companion object {
+        val DEFAULT: FiatCurrency = USD
+        fun fromCode(code: String?): FiatCurrency =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: DEFAULT
+    }
 }
 
 @Immutable
@@ -84,18 +116,33 @@ data class MarketPriceQuote(
     val name: String,
     val symbol: String,
     val priceUsd: Double,
-    val priceInr: Double,
+    val pricesByFiat: Map<String, Double>,
     val change24hPercent: Double,
     val marketCapUsd: Double?,
     val volume24hUsd: Double?,
     val circulatingSupply: Double?,
     val sparkline7d: List<Double> = emptyList()
-)
+) {
+    fun priceIn(currency: FiatCurrency, fxRates: Map<String, Double> = emptyMap()): Double? {
+        pricesByFiat[currency.code]?.let { return it }
+        if (currency == FiatCurrency.USD) return priceUsd
+        val rate = fxRates[currency.code] ?: return null
+        return priceUsd * rate
+    }
+}
+
+enum class AssetBalanceStatus {
+    NOT_SYNCED,
+    SYNCING,
+    SYNCED,
+    ERROR,
+    NO_ADDRESS
+}
 
 /**
- * Crypto asset combining:
- * - DEMO/TESTNET wallet balance & address metadata (clearly labeled DEMO in UI).
- * - Public real-time market price data from CoinGecko (nullable when unavailable so fake prices are never substituted).
+ * Real cryptocurrency asset entry combining:
+ * - Derived/imported public wallet address and live on-chain balance (null when not synced or unavailable).
+ * - Public real-time market price data from CoinGecko (nullable when unavailable; never fabricated).
  */
 @Immutable
 data class CryptoAsset(
@@ -106,32 +153,58 @@ data class CryptoAsset(
     val name: String,
     val network: BlockchainNetwork,
     val tokenStandardLabel: String?,
+    val contractAddress: String? = null,
     val decimals: Int,
-    val priceUsd: Double?,
-    val priceInr: Double?,
-    val change24hPercent: Double?,
-    val balance: Double, // DEMO / TESTNET balance
-    val receiveAddress: String,
-    val networkFeeAssetAmount: Double,
+    val priceUsd: Double? = null,
+    val pricesByFiat: Map<String, Double> = emptyMap(),
+    val change24hPercent: Double? = null,
+    val balance: Double? = null,
+    val balanceStatus: AssetBalanceStatus = AssetBalanceStatus.NO_ADDRESS,
+    val balanceError: String? = null,
+    val receiveAddress: String = "",
+    val networkFeeAssetAmount: Double? = null,
     val networkFeeSymbol: String,
+    val networkFeeLabel: String? = null,
     val sparkline7d: List<Double> = emptyList(),
-    val marketCapUsd: String? = null,
-    val volume24hUsd: String? = null,
-    val circulatingSupply: String? = null,
+    val marketCapUsdRaw: Double? = null,
+    val volume24hUsdRaw: Double? = null,
+    val circulatingSupplyRaw: Double? = null,
     val description: String,
     val isStablecoin: Boolean = false
 ) {
-    val hasMarketPrice: Boolean get() = priceUsd != null && priceInr != null
-    val valueUsd: Double? get() = priceUsd?.let { balance * it }
-    val valueInr: Double? get() = priceInr?.let { balance * it }
+    val hasMarketPrice: Boolean get() = priceUsd != null && priceUsd > 0.0
+
+    fun priceIn(currency: FiatCurrency, fxRates: Map<String, Double> = emptyMap()): Double? {
+        pricesByFiat[currency.code]?.let { return it }
+        if (currency == FiatCurrency.USD) return priceUsd
+        val usd = priceUsd ?: return null
+        val rate = fxRates[currency.code] ?: return null
+        return usd * rate
+    }
+
+    fun valueIn(currency: FiatCurrency, fxRates: Map<String, Double> = emptyMap()): Double? {
+        val bal = balance ?: return null
+        val price = priceIn(currency, fxRates) ?: return null
+        return bal * price
+    }
+
+    val valueUsd: Double? get() = valueIn(FiatCurrency.USD)
+
     val fullNameWithStandard: String
         get() = if (tokenStandardLabel != null) "$name ($tokenStandardLabel)" else name
 }
 
 enum class MarketFilter(val label: String) {
     ALL("All"),
+    FAVORITES("Watchlist"),
     TOP_GAINERS("Top Gainers"),
     TOP_LOSERS("Top Losers")
+}
+
+enum class MarketSortOption(val label: String) {
+    MARKET_CAP("Market Cap"),
+    PRICE("Price"),
+    CHANGE_24H("24h %")
 }
 
 enum class ChartTimeframe(val label: String, val coinGeckoDays: String) {
@@ -142,9 +215,33 @@ enum class ChartTimeframe(val label: String, val coinGeckoDays: String) {
     ALL("ALL", "max")
 }
 
-enum class NetworkEnvironment(val label: String, val description: String) {
-    TESTNET("Testnet (Safe Mode)", "Real mainnet broadcasting disabled until security audit completes."),
-    MAINNET_LOCKED("Mainnet (Locked)", "Locked during UI & security integration verification.")
+enum class TransactionStatus(val label: String) {
+    PENDING("Pending"),
+    CONFIRMED("Confirmed"),
+    FAILED("Failed")
+}
+
+/**
+ * Actual incoming blockchain transaction record fetched from verified public blockchain explorers/RPCs.
+ * Never populated with sample/fabricated entries.
+ */
+@Immutable
+data class IncomingTransaction(
+    val txHash: String,
+    val network: BlockchainNetwork,
+    val assetName: String,
+    val symbol: String,
+    val tokenStandard: String? = null,
+    val amount: Double,
+    val fromAddress: String?,
+    val toAddress: String,
+    val timestampMs: Long,
+    val confirmations: Int? = null,
+    val status: TransactionStatus,
+    val explorerUrl: String
+) {
+    val uniqueKey: String
+        get() = "${network.id}:${txHash.lowercase()}:${symbol.uppercase()}:${tokenStandard.orEmpty()}"
 }
 
 @Immutable
@@ -152,17 +249,20 @@ data class TransactionDraft(
     val asset: CryptoAsset,
     val recipientAddress: String,
     val amount: Double,
-    val networkFeeAmount: Double,
-    val networkFeeUsd: Double?,
-    val networkFeeInr: Double?
+    val currency: FiatCurrency,
+    val networkFeeAmount: Double?,
+    val networkFeeFiat: Double?,
+    val assetPriceFiat: Double?
 ) {
     val serviceFeeAmount: Double = 0.0 // NexWallet NEVER charges an extra service fee
     val isNativeFeeAsset: Boolean get() = asset.networkFeeSymbol == asset.symbol
-    val totalSendAmount: Double get() = if (isNativeFeeAsset) amount + networkFeeAmount else amount
-    val amountUsd: Double? get() = asset.priceUsd?.let { amount * it }
-    val amountInr: Double? get() = asset.priceInr?.let { amount * it }
-    val totalUsd: Double?
-        get() = if (amountUsd != null && networkFeeUsd != null) amountUsd!! + networkFeeUsd else amountUsd
-    val totalInr: Double?
-        get() = if (amountInr != null && networkFeeInr != null) amountInr!! + networkFeeInr else amountInr
+    val totalSendAmount: Double?
+        get() = when {
+            !isNativeFeeAsset -> amount
+            networkFeeAmount != null -> amount + networkFeeAmount
+            else -> null
+        }
+    val amountFiat: Double? get() = assetPriceFiat?.let { amount * it }
+    val totalFiat: Double?
+        get() = if (amountFiat != null && networkFeeFiat != null) amountFiat!! + networkFeeFiat else amountFiat
 }

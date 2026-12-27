@@ -25,12 +25,12 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,11 +58,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.data.CurrencyFormatter
+import com.example.core.model.AssetBalanceStatus
 import com.example.core.model.CryptoAsset
+import com.example.core.model.FiatCurrency
 import com.example.core.model.MainUiState
 import com.example.core.model.MarketStatus
 import com.example.ui.components.CoinBadgeIcon
-import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.NetworkStandardChip
 import com.example.ui.components.NexCard
 import com.example.ui.components.NexWalletLogoMark
@@ -81,16 +83,20 @@ import com.example.ui.theme.NexWarning
 fun HomeScreen(
     uiState: MainUiState,
     onToggleBalanceVisibility: () -> Unit,
-    onRefresh: () -> Unit,
+    onRefreshAll: () -> Unit,
     onNavigateSend: (String?) -> Unit,
     onNavigateReceive: (String?) -> Unit,
+    onNavigateReceiveHistory: () -> Unit,
     onNavigateMarket: () -> Unit,
     onNavigateCoinDetail: (String) -> Unit,
     onOpenSwapInfo: () -> Unit,
-    onOpenBuyInfo: () -> Unit,
+    onOpenWalletSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showStatusSheet by remember { mutableStateOf(false) }
+    val primaryCurrency = uiState.selectedFiatCurrency
+    val secondaryCurrency = if (primaryCurrency == FiatCurrency.USD) FiatCurrency.INR else FiatCurrency.USD
+    val fxRates = uiState.fxRates
 
     Box(
         modifier = modifier
@@ -124,13 +130,15 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Hello, ${uiState.userName}!",
+                            text = uiState.walletLabel,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "NexWallet • ${uiState.walletLabel}",
+                            text = "Your Crypto. Your Control.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -138,10 +146,10 @@ fun HomeScreen(
                         )
                     }
                     IconButton(
-                        onClick = onRefresh,
+                        onClick = onRefreshAll,
                         modifier = Modifier.testTag("home_refresh_button")
                     ) {
-                        if (uiState.isRefreshingMarket) {
+                        if (uiState.isRefreshingMarket || uiState.isRefreshingBalances) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
@@ -150,64 +158,119 @@ fun HomeScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh live prices",
+                                contentDescription = "Refresh prices and balances",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     IconButton(
-                        onClick = { showNotificationsSheet = true },
+                        onClick = { showStatusSheet = true },
                         modifier = Modifier.testTag("home_notifications_button")
                     ) {
                         Box {
                             Icon(
                                 imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "Notifications",
+                                contentDescription = "Security and sync status",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(NexError)
-                            )
+                            if (uiState.walletIntegrityError != null || uiState.balanceSyncError != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(NexError)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Explicit Separation Pills: DEMO WALLET vs REAL MARKET PRICE STATUS
+            // Wallet Integrity Warning Banner (never silently wipes wallet!)
+            val integrityErr = uiState.walletIntegrityError
+            if (integrityErr != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, NexError.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_integrity_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = NexError,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Vault Recovery Notice",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = integrityErr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                TextButton(onClick = onOpenWalletSetup, contentPadding = PaddingValues(0.dp)) {
+                                    Text("Re-Import Recovery Phrase", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Network Mode & Live Market Status Pills
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DemoTestnetBadge(label = "DEMO WALLET")
+                    NetworkModeBadge(
+                        label = "On-Chain • Read-Only",
+                        tint = NexSuccess,
+                        containerColor = NexTheme.colors.successContainer
+                    )
                     MarketStatusChip(
                         status = uiState.marketStatus,
-                        onRetry = onRefresh
+                        onRetry = onRefreshAll
                     )
                 }
             }
 
-            // Signature Hero Total Balance Card (Reference Layout)
+            // Signature Hero Total Balance Card
             item {
                 val btcSpark = uiState.marketCoins.firstOrNull { it.symbol == "BTC" }?.sparkline7d.orEmpty()
                 BalanceHeroCard(
-                    totalUsd = uiState.totalBalanceUsd,
-                    totalInr = uiState.totalBalanceInr,
+                    totalPrimary = uiState.totalBalanceIn(primaryCurrency),
+                    totalSecondary = uiState.totalBalanceIn(secondaryCurrency),
+                    primaryCurrency = primaryCurrency,
+                    secondaryCurrency = secondaryCurrency,
                     change24hPercent = uiState.portfolio24hChangePercent,
                     isVisible = uiState.isBalanceVisible,
+                    isRefreshingBalances = uiState.isRefreshingBalances,
+                    hasWallet = uiState.walletInitialized && uiState.walletAddresses.isNotEmpty(),
                     sparkline = btcSpark,
                     marketStatus = uiState.marketStatus,
                     onToggleVisibility = onToggleBalanceVisibility,
-                    onRetryPrices = onRefresh
+                    onRetry = onRefreshAll,
+                    onSetupWallet = onOpenWalletSetup
                 )
             }
 
-            // Quick Actions Row (Send, Receive, Swap, Buy)
+            // Quick Actions Row (Send, Receive, History, Swap)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -228,18 +291,18 @@ fun HomeScreen(
                         testTag = "quick_action_receive"
                     )
                     QuickActionItem(
-                        label = "Swap",
-                        icon = Icons.Rounded.SwapHoriz,
+                        label = "History",
+                        icon = Icons.Rounded.History,
                         gradient = Brush.linearGradient(listOf(BrandGradientMid, Color(0xFF38BDF8))),
-                        onClick = onOpenSwapInfo,
-                        testTag = "quick_action_swap"
+                        onClick = onNavigateReceiveHistory,
+                        testTag = "quick_action_history"
                     )
                     QuickActionItem(
-                        label = "Buy",
-                        icon = Icons.Rounded.ShoppingBag,
+                        label = "Swap",
+                        icon = Icons.Rounded.SwapHoriz,
                         gradient = Brush.linearGradient(listOf(Color(0xFF6366F1), BrandGradientStart)),
-                        onClick = onOpenBuyInfo,
-                        testTag = "quick_action_buy"
+                        onClick = onOpenSwapInfo,
+                        testTag = "quick_action_swap"
                     )
                 }
             }
@@ -250,7 +313,7 @@ fun HomeScreen(
                 item {
                     val message = when (status) {
                         is MarketStatus.Error -> status.message
-                        is MarketStatus.Cached -> "Offline/delayed: showing cached prices from ${CurrencyFormatter.formatTime(status.updatedAtMs)}."
+                        is MarketStatus.Cached -> "Showing cached prices from ${CurrencyFormatter.formatTime(status.updatedAtMs)}. ${status.errorMessage}"
                     }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -280,7 +343,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = onRefresh) {
+                            TextButton(onClick = onRefreshAll) {
                                 Text("Retry", fontWeight = FontWeight.Bold)
                             }
                         }
@@ -288,7 +351,7 @@ fun HomeScreen(
                 }
             }
 
-            // Crypto Prices Section (matches reference UI)
+            // Live Crypto Prices Section (BTC, ETH, BNB, TRX, USDT, SOL)
             item {
                 SectionHeader(
                     title = "Crypto Prices",
@@ -300,11 +363,14 @@ fun HomeScreen(
             items(uiState.marketCoins, key = { "market_${it.id}" }) { coin ->
                 HomeMarketPriceRow(
                     asset = coin,
+                    primaryCurrency = primaryCurrency,
+                    secondaryCurrency = secondaryCurrency,
+                    fxRates = fxRates,
                     onClick = { onNavigateCoinDetail(coin.id) }
                 )
             }
 
-            // Demo Wallet Holdings Section (clearly labeled DEMO)
+            // Real On-Chain Wallet Holdings Section
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -313,18 +379,44 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Your Demo Holdings",
+                        text = "Your On-Chain Assets",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
                     )
-                    DemoTestnetBadge(label = "TESTNET")
+                    if (uiState.lastBalanceSyncMs > 0L) {
+                        Text(
+                            text = "Synced ${CurrencyFormatter.formatTime(uiState.lastBalanceSyncMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (uiState.isRefreshingBalances) {
+                        Text(
+                            text = "Syncing…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            val balErr = uiState.balanceSyncError
+            if (balErr != null) {
+                item {
+                    Text(
+                        text = "Some networks could not sync: $balErr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexWarning,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
             }
 
             items(uiState.assets, key = { "holding_${it.id}" }) { asset ->
-                HomeDemoHoldingRow(
+                HomeHoldingRow(
                     asset = asset,
+                    primaryCurrency = primaryCurrency,
+                    fxRates = fxRates,
                     isBalanceVisible = uiState.isBalanceVisible,
                     onClick = { onNavigateCoinDetail(asset.id) }
                 )
@@ -332,9 +424,9 @@ fun HomeScreen(
         }
     }
 
-    if (showNotificationsSheet) {
+    if (showStatusSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showNotificationsSheet = false },
+            onDismissRequest = { showStatusSheet = false },
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -344,17 +436,17 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Security & Data Status",
+                    text = "Security & Network Status",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = NexTheme.colors.warningContainer,
+                    color = NexTheme.colors.successContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Wallet balances & addresses are DEMO / TESTNET only. Live mainnet broadcasting is disabled.",
+                        text = "Balances, fees, and incoming transactions are fetched live from public mainnet nodes/explorers (BTC Blockstream, ETH/BSC PublicNode + Routescan, TRON TronGrid, Solana Mainnet RPC) using public addresses only.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(14.dp)
@@ -362,11 +454,23 @@ fun HomeScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = NexTheme.colors.successContainer,
+                    color = NexTheme.colors.warningContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Public market prices are fetched directly from CoinGecko REST API v3. No wallet keys or recovery phrases are ever transmitted.",
+                        text = "Outbound mainnet transaction broadcasting is locked pending full signing, construction, and security verification. No fake or simulated transactions are ever submitted.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Private keys and BIP-39 recovery phrases remain encrypted on-device with Android Keystore AES-256-GCM and are never transmitted or logged.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(14.dp)
@@ -418,14 +522,19 @@ fun MarketStatusChip(
 
 @Composable
 private fun BalanceHeroCard(
-    totalUsd: Double?,
-    totalInr: Double?,
+    totalPrimary: Double?,
+    totalSecondary: Double?,
+    primaryCurrency: FiatCurrency,
+    secondaryCurrency: FiatCurrency,
     change24hPercent: Double?,
     isVisible: Boolean,
+    isRefreshingBalances: Boolean,
+    hasWallet: Boolean,
     sparkline: List<Double>,
     marketStatus: MarketStatus,
     onToggleVisibility: () -> Unit,
-    onRetryPrices: () -> Unit
+    onRetry: () -> Unit,
+    onSetupWallet: () -> Unit
 ) {
     val isDark = NexTheme.colors.isDark
     val isPositive = (change24hPercent ?: 0.0) >= 0.0
@@ -463,7 +572,7 @@ private fun BalanceHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Total Balance (DEMO)",
+                        text = "Total Balance (${primaryCurrency.code})",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.88f)
                     )
@@ -480,40 +589,42 @@ private fun BalanceHeroCard(
                     }
                 }
 
-                val usdText = when {
+                val primaryText = when {
                     !isVisible -> "••••••"
-                    totalUsd != null -> CurrencyFormatter.formatUsd(totalUsd)
-                    marketStatus is MarketStatus.Loading -> "Loading…"
-                    else -> "Unavailable"
+                    !hasWallet -> "No Wallet"
+                    totalPrimary != null -> CurrencyFormatter.formatFiat(totalPrimary, primaryCurrency)
+                    isRefreshingBalances || marketStatus is MarketStatus.Loading -> "Syncing…"
+                    else -> "—"
                 }
                 Text(
-                    text = usdText,
+                    text = primaryText,
                     style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    modifier = Modifier.testTag("home_total_balance_usd")
+                    modifier = Modifier.testTag("home_total_balance")
                 )
 
-                val inrText = when {
-                    !isVisible -> "≈ ₹••••••"
-                    totalInr != null -> "≈ ${CurrencyFormatter.formatInr(totalInr)}"
-                    marketStatus is MarketStatus.Loading -> "Fetching CoinGecko rates…"
-                    else -> "Tap refresh to load live value"
+                val secondaryText = when {
+                    !isVisible -> "≈ ${secondaryCurrency.symbol}••••••"
+                    !hasWallet -> "Tap to create or import a wallet"
+                    totalSecondary != null -> "≈ ${CurrencyFormatter.formatFiat(totalSecondary, secondaryCurrency)}"
+                    isRefreshingBalances -> "Reading on-chain balances…"
+                    else -> "Tap refresh to sync balances & rates"
                 }
                 Text(
-                    text = inrText,
+                    text = secondaryText,
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White.copy(alpha = 0.86f),
                     maxLines = 1,
-                    modifier = if (totalUsd == null && marketStatus !is MarketStatus.Loading) {
-                        Modifier.clickable(onClick = onRetryPrices)
-                    } else Modifier
+                    modifier = Modifier.clickable(enabled = !hasWallet || totalPrimary == null) {
+                        if (!hasWallet) onSetupWallet() else onRetry()
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                if (change24hPercent != null) {
+                if (change24hPercent != null && hasWallet) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -590,10 +701,15 @@ private fun QuickActionItem(
 @Composable
 private fun HomeMarketPriceRow(
     asset: CryptoAsset,
+    primaryCurrency: FiatCurrency,
+    secondaryCurrency: FiatCurrency,
+    fxRates: Map<String, Double>,
     onClick: () -> Unit
 ) {
     val isPositive = (asset.change24hPercent ?: 0.0) >= 0.0
     val changeColor = if (isPositive) NexSuccess else NexError
+    val primaryPrice = asset.priceIn(primaryCurrency, fxRates)
+    val secondaryPrice = asset.priceIn(secondaryCurrency, fxRates)
 
     NexCard(
         modifier = Modifier
@@ -635,13 +751,13 @@ private fun HomeMarketPriceRow(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = asset.priceUsd?.let { CurrencyFormatter.formatSmartUsd(it) } ?: "—",
+                    text = primaryPrice?.let { CurrencyFormatter.formatSmartFiat(it, primaryCurrency) } ?: "—",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = asset.priceInr?.let { CurrencyFormatter.formatSmartInr(it) } ?: "—",
+                    text = secondaryPrice?.let { CurrencyFormatter.formatSmartFiat(it, secondaryCurrency) } ?: "—",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -659,11 +775,29 @@ private fun HomeMarketPriceRow(
 }
 
 @Composable
-private fun HomeDemoHoldingRow(
+private fun HomeHoldingRow(
     asset: CryptoAsset,
+    primaryCurrency: FiatCurrency,
+    fxRates: Map<String, Double>,
     isBalanceVisible: Boolean,
     onClick: () -> Unit
 ) {
+    val balText = when {
+        !isBalanceVisible -> "••• ${asset.symbol}"
+        asset.balance != null -> "${CurrencyFormatter.formatCrypto(asset.balance, 4)} ${asset.symbol}"
+        asset.balanceStatus == AssetBalanceStatus.SYNCING -> "Syncing…"
+        asset.balanceStatus == AssetBalanceStatus.ERROR -> "Unavailable"
+        asset.balanceStatus == AssetBalanceStatus.NO_ADDRESS -> "No address"
+        else -> "—"
+    }
+    val valText = when {
+        !isBalanceVisible -> "••••"
+        asset.balance == null -> asset.balanceError?.take(28) ?: asset.network.shortName
+        else -> asset.valueIn(primaryCurrency, fxRates)?.let {
+            "≈ ${CurrencyFormatter.formatFiat(it, primaryCurrency)}"
+        } ?: "Rate unavailable"
+    }
+
     NexCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -698,30 +832,23 @@ private fun HomeDemoHoldingRow(
                     }
                 }
                 Text(
-                    text = "${asset.network.displayName} • DEMO",
+                    text = asset.network.displayName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = if (isBalanceVisible) {
-                        "${CurrencyFormatter.formatCrypto(asset.balance, 4)} ${asset.symbol}"
-                    } else {
-                        "••• ${asset.symbol}"
-                    },
+                    text = balText,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (isBalanceVisible) {
-                        asset.valueInr?.let { "≈ ${CurrencyFormatter.formatInr(it)}" } ?: "Price unavailable"
-                    } else {
-                        "••••"
-                    },
+                    text = valText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (asset.balanceStatus == AssetBalanceStatus.ERROR) NexWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }

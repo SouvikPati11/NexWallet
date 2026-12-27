@@ -19,6 +19,7 @@ import com.example.core.data.ThemePreferencesRepository
 import com.example.core.security.BiometricAuthManager
 import com.example.core.security.BiometricAuthResult
 import com.example.core.security.BiometricAvailability
+import com.example.core.security.SecureWalletGenerator
 import com.example.ui.navigation.NexWalletApp
 import com.example.ui.theme.NexWalletTheme
 import com.example.viewmodel.NexWalletViewModel
@@ -33,7 +34,11 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val viewModel: NexWalletViewModel = viewModel(
-                factory = NexWalletViewModel.Factory(preferencesRepository, biometricManager)
+                factory = NexWalletViewModel.Factory(
+                    preferencesStore = preferencesRepository,
+                    biometricStatusProvider = biometricManager,
+                    bip39WordListProvider = { SecureWalletGenerator.loadWordList(applicationContext) }
+                )
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -42,6 +47,9 @@ class MainActivity : FragmentActivity() {
             DisposableEffect(lifecycleOwner, viewModel) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
+                        Lifecycle.Event.ON_START -> {
+                            viewModel.onAppForegrounded()
+                        }
                         Lifecycle.Event.ON_STOP -> {
                             autoPromptedForCurrentLock = false
                             viewModel.onAppBackgrounded()

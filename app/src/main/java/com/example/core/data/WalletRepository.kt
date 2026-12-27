@@ -1,7 +1,11 @@
 package com.example.core.data
 
+import com.example.core.model.AssetBalanceStatus
 import com.example.core.model.BlockchainNetwork
 import com.example.core.model.CryptoAsset
+import com.example.core.model.FiatCurrency
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -10,173 +14,232 @@ import java.util.Locale
 import kotlin.math.abs
 
 interface WalletRepository {
-    val isDemoWallet: Boolean
-    suspend fun loadDemoWalletAssets(): List<CryptoAsset>
+    fun buildAssetCatalog(addresses: Map<BlockchainNetwork, String>): List<CryptoAsset>
 }
 
 /**
- * Holds ONLY clearly labeled DEMO / TESTNET wallet balances, addresses, and network fee metadata.
- * Market prices (`priceUsd`, `priceInr`, `change24hPercent`, `sparkline7d`) are initialized to null/empty
- * and populated EXCLUSIVELY from real CoinGecko market responses (never faked on API failure!).
+ * Real asset catalog with zero demo balances, zero hardcoded addresses, and zero fabricated prices.
+ * Balances remain `null` until fetched from real public blockchain providers.
+ * Market prices remain `null` until fetched from CoinGecko.
  */
-class DemoTestnetWalletRepository : WalletRepository {
-    override val isDemoWallet: Boolean = true
+class RealWalletAssetCatalog : WalletRepository {
 
-    override suspend fun loadDemoWalletAssets(): List<CryptoAsset> = listOf(
-        CryptoAsset(
-            id = "btc",
-            coinGeckoId = "bitcoin",
-            symbol = "BTC",
-            displaySymbol = "BTC",
-            name = "Bitcoin",
-            network = BlockchainNetwork.BITCOIN,
-            tokenStandardLabel = null,
-            decimals = 8,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 0.0125,
-            receiveAddress = "tb1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
-            networkFeeAssetAmount = 0.00001,
-            networkFeeSymbol = "BTC",
-            description = "Bitcoin is the first decentralized peer-to-peer digital currency secured by proof-of-work consensus."
-        ),
-        CryptoAsset(
-            id = "eth",
-            coinGeckoId = "ethereum",
-            symbol = "ETH",
-            displaySymbol = "ETH",
-            name = "Ethereum",
-            network = BlockchainNetwork.ETHEREUM,
-            tokenStandardLabel = null,
-            decimals = 18,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 0.285,
-            receiveAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-            networkFeeAssetAmount = 0.00042,
-            networkFeeSymbol = "ETH",
-            description = "Ethereum is a global smart-contract blockchain powering decentralized finance, tokens, and Web3 apps."
-        ),
-        CryptoAsset(
-            id = "bnb",
-            coinGeckoId = "binancecoin",
-            symbol = "BNB",
-            displaySymbol = "BNB",
-            name = "BNB",
-            network = BlockchainNetwork.BNB_SMART_CHAIN,
-            tokenStandardLabel = null,
-            decimals = 18,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 0.45,
-            receiveAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-            networkFeeAssetAmount = 0.00015,
-            networkFeeSymbol = "BNB",
-            description = "BNB powers the BNB Smart Chain ecosystem with fast finality and low network gas costs."
-        ),
-        CryptoAsset(
-            id = "trx",
-            coinGeckoId = "tron",
-            symbol = "TRX",
-            displaySymbol = "TRX",
-            name = "TRON",
-            network = BlockchainNetwork.TRON,
-            tokenStandardLabel = null,
-            decimals = 6,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 420.0,
-            receiveAddress = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL",
-            networkFeeAssetAmount = 1.1,
-            networkFeeSymbol = "TRX",
-            description = "TRON is a high-throughput Layer-1 blockchain widely used for fast stablecoin settlements."
-        ),
-        CryptoAsset(
-            id = "usdt_erc20",
-            coinGeckoId = "tether",
-            symbol = "USDT",
-            displaySymbol = "USDT ERC20",
-            name = "Tether",
-            network = BlockchainNetwork.ETHEREUM,
-            tokenStandardLabel = "ERC20",
-            decimals = 6,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 140.0,
-            receiveAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-            networkFeeAssetAmount = 0.00065,
-            networkFeeSymbol = "ETH",
-            description = "USD-pegged Tether stablecoin deployed on Ethereum Mainnet / Sepolia (ERC20).",
-            isStablecoin = true
-        ),
-        CryptoAsset(
-            id = "usdt_bep20",
-            coinGeckoId = "tether",
-            symbol = "USDT",
-            displaySymbol = "USDT BEP20",
-            name = "Tether",
-            network = BlockchainNetwork.BNB_SMART_CHAIN,
-            tokenStandardLabel = "BEP20",
-            decimals = 18,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 85.0,
-            receiveAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-            networkFeeAssetAmount = 0.00018,
-            networkFeeSymbol = "BNB",
-            description = "USD-pegged Tether stablecoin on BNB Smart Chain (BEP20) with minimal gas costs.",
-            isStablecoin = true
-        ),
-        CryptoAsset(
-            id = "usdt_trc20",
-            coinGeckoId = "tether",
-            symbol = "USDT",
-            displaySymbol = "USDT TRC20",
-            name = "Tether",
-            network = BlockchainNetwork.TRON,
-            tokenStandardLabel = "TRC20",
-            decimals = 6,
-            priceUsd = null,
-            priceInr = null,
-            change24hPercent = null,
-            balance = 125.0,
-            receiveAddress = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL",
-            networkFeeAssetAmount = 13.4,
-            networkFeeSymbol = "TRX",
-            description = "USD-pegged Tether stablecoin on the TRON network (TRC20).",
-            isStablecoin = true
+    companion object {
+        const val USDT_ERC20_CONTRACT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+        const val USDT_BEP20_CONTRACT = "0x55d398326f99059fF775485246999027B3197955"
+        const val USDT_TRC20_CONTRACT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+        const val USDT_SPL_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+    }
+
+    override fun buildAssetCatalog(addresses: Map<BlockchainNetwork, String>): List<CryptoAsset> {
+        fun addr(net: BlockchainNetwork) = addresses[net].orEmpty()
+        fun initialStatus(net: BlockchainNetwork) =
+            if (addresses[net].isNullOrBlank()) AssetBalanceStatus.NO_ADDRESS else AssetBalanceStatus.NOT_SYNCED
+
+        return listOf(
+            CryptoAsset(
+                id = "btc",
+                coinGeckoId = "bitcoin",
+                symbol = "BTC",
+                displaySymbol = "BTC",
+                name = "Bitcoin",
+                network = BlockchainNetwork.BITCOIN,
+                tokenStandardLabel = null,
+                decimals = 8,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.BITCOIN),
+                receiveAddress = addr(BlockchainNetwork.BITCOIN),
+                networkFeeSymbol = "BTC",
+                description = "Bitcoin is the first decentralized peer-to-peer digital currency secured by proof-of-work consensus."
+            ),
+            CryptoAsset(
+                id = "eth",
+                coinGeckoId = "ethereum",
+                symbol = "ETH",
+                displaySymbol = "ETH",
+                name = "Ethereum",
+                network = BlockchainNetwork.ETHEREUM,
+                tokenStandardLabel = null,
+                decimals = 18,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.ETHEREUM),
+                receiveAddress = addr(BlockchainNetwork.ETHEREUM),
+                networkFeeSymbol = "ETH",
+                description = "Ethereum is a global smart-contract blockchain powering decentralized finance, tokens, and Web3 applications."
+            ),
+            CryptoAsset(
+                id = "bnb",
+                coinGeckoId = "binancecoin",
+                symbol = "BNB",
+                displaySymbol = "BNB",
+                name = "BNB",
+                network = BlockchainNetwork.BNB_SMART_CHAIN,
+                tokenStandardLabel = null,
+                decimals = 18,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.BNB_SMART_CHAIN),
+                receiveAddress = addr(BlockchainNetwork.BNB_SMART_CHAIN),
+                networkFeeSymbol = "BNB",
+                description = "BNB powers the BNB Smart Chain ecosystem with fast finality and low transaction fees."
+            ),
+            CryptoAsset(
+                id = "trx",
+                coinGeckoId = "tron",
+                symbol = "TRX",
+                displaySymbol = "TRX",
+                name = "TRON",
+                network = BlockchainNetwork.TRON,
+                tokenStandardLabel = null,
+                decimals = 6,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.TRON),
+                receiveAddress = addr(BlockchainNetwork.TRON),
+                networkFeeSymbol = "TRX",
+                description = "TRON is a high-throughput Layer-1 blockchain widely used for fast stablecoin settlements."
+            ),
+            CryptoAsset(
+                id = "sol",
+                coinGeckoId = "solana",
+                symbol = "SOL",
+                displaySymbol = "SOL",
+                name = "Solana",
+                network = BlockchainNetwork.SOLANA,
+                tokenStandardLabel = null,
+                decimals = 9,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.SOLANA),
+                receiveAddress = addr(BlockchainNetwork.SOLANA),
+                networkFeeSymbol = "SOL",
+                description = "Solana is a high-performance Layer-1 blockchain using Proof-of-History and Ed25519 accounts."
+            ),
+            CryptoAsset(
+                id = "usdt_erc20",
+                coinGeckoId = "tether",
+                symbol = "USDT",
+                displaySymbol = "USDT ERC20",
+                name = "Tether",
+                network = BlockchainNetwork.ETHEREUM,
+                tokenStandardLabel = "ERC20",
+                contractAddress = USDT_ERC20_CONTRACT,
+                decimals = 6,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.ETHEREUM),
+                receiveAddress = addr(BlockchainNetwork.ETHEREUM),
+                networkFeeSymbol = "ETH",
+                description = "USD-pegged Tether stablecoin deployed on Ethereum Mainnet (ERC20).",
+                isStablecoin = true
+            ),
+            CryptoAsset(
+                id = "usdt_bep20",
+                coinGeckoId = "tether",
+                symbol = "USDT",
+                displaySymbol = "USDT BEP20",
+                name = "Tether",
+                network = BlockchainNetwork.BNB_SMART_CHAIN,
+                tokenStandardLabel = "BEP20",
+                contractAddress = USDT_BEP20_CONTRACT,
+                decimals = 18,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.BNB_SMART_CHAIN),
+                receiveAddress = addr(BlockchainNetwork.BNB_SMART_CHAIN),
+                networkFeeSymbol = "BNB",
+                description = "USD-pegged Tether stablecoin deployed on BNB Smart Chain (BEP20).",
+                isStablecoin = true
+            ),
+            CryptoAsset(
+                id = "usdt_trc20",
+                coinGeckoId = "tether",
+                symbol = "USDT",
+                displaySymbol = "USDT TRC20",
+                name = "Tether",
+                network = BlockchainNetwork.TRON,
+                tokenStandardLabel = "TRC20",
+                contractAddress = USDT_TRC20_CONTRACT,
+                decimals = 6,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.TRON),
+                receiveAddress = addr(BlockchainNetwork.TRON),
+                networkFeeSymbol = "TRX",
+                description = "USD-pegged Tether stablecoin deployed on TRON Mainnet (TRC20).",
+                isStablecoin = true
+            ),
+            CryptoAsset(
+                id = "usdt_spl",
+                coinGeckoId = "tether",
+                symbol = "USDT",
+                displaySymbol = "USDT SPL",
+                name = "Tether",
+                network = BlockchainNetwork.SOLANA,
+                tokenStandardLabel = "SPL",
+                contractAddress = USDT_SPL_MINT,
+                decimals = 6,
+                balance = null,
+                balanceStatus = initialStatus(BlockchainNetwork.SOLANA),
+                receiveAddress = addr(BlockchainNetwork.SOLANA),
+                networkFeeSymbol = "SOL",
+                description = "USD-pegged Tether stablecoin deployed as an SPL token on Solana Mainnet.",
+                isStablecoin = true
+            )
         )
-    )
+    }
 }
 
 object CurrencyFormatter {
-    fun formatUsd(value: Double, decimals: Int = 2): String {
-        val pattern = if (decimals <= 0) "#,##0" else "#,##0.${"0".repeat(decimals)}"
-        val symbols = DecimalFormatSymbols(Locale.US)
-        return "\$${DecimalFormat(pattern, symbols).format(value)}"
+
+    fun formatFiat(value: Double, currency: FiatCurrency, decimals: Int = currency.defaultDecimals): String {
+        val bd = BigDecimal.valueOf(value).setScale(decimals.coerceAtLeast(0), RoundingMode.HALF_UP)
+        val negative = bd.signum() < 0
+        val absBd = bd.abs()
+        val raw = absBd.toPlainString()
+        val dotIndex = raw.indexOf('.')
+        val intPart = if (dotIndex >= 0) raw.substring(0, dotIndex) else raw
+        val fracPart = if (dotIndex >= 0) raw.substring(dotIndex) else ""
+
+        val grouped = if (currency == FiatCurrency.INR) {
+            groupIndian(intPart)
+        } else {
+            val intFormatted = DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US))
+                .format(BigDecimal(intPart))
+            intFormatted
+        }
+        return "${if (negative) "-" else ""}${currency.symbol}$grouped$fracPart"
     }
 
-    fun formatSmartUsd(value: Double): String = when {
-        value >= 1.0 -> formatUsd(value, 2)
-        value >= 0.01 -> formatUsd(value, 4)
-        else -> formatUsd(value, 6)
+    fun formatSmartFiat(value: Double, currency: FiatCurrency): String {
+        if (currency == FiatCurrency.JPY) {
+            return formatFiat(value, currency, if (abs(value) >= 10.0) 0 else 2)
+        }
+        val decimals = when {
+            abs(value) >= 1.0 -> currency.defaultDecimals
+            abs(value) >= 0.01 -> 4
+            else -> 6
+        }
+        return formatFiat(value, currency, decimals)
     }
 
-    fun formatCompactUsd(value: Double?): String {
+    fun formatUsd(value: Double, decimals: Int = 2): String =
+        formatFiat(value, FiatCurrency.USD, decimals)
+
+    fun formatSmartUsd(value: Double): String =
+        formatSmartFiat(value, FiatCurrency.USD)
+
+    fun formatInr(value: Double, decimals: Int = 2): String =
+        formatFiat(value, FiatCurrency.INR, decimals)
+
+    fun formatSmartInr(value: Double): String =
+        if (abs(value) >= 1000.0) formatInr(value, 0) else formatInr(value, 2)
+
+    fun formatCompactFiat(value: Double?, currency: FiatCurrency = FiatCurrency.USD): String {
         if (value == null || value <= 0.0) return "—"
         return when {
-            value >= 1_000_000_000_000.0 -> String.format(Locale.US, "\$%.2fT", value / 1_000_000_000_000.0)
-            value >= 1_000_000_000.0 -> String.format(Locale.US, "\$%.2fB", value / 1_000_000_000.0)
-            value >= 1_000_000.0 -> String.format(Locale.US, "\$%.2fM", value / 1_000_000.0)
-            else -> formatUsd(value, 0)
+            value >= 1_000_000_000_000.0 -> "${currency.symbol}${String.format(Locale.US, "%.2fT", value / 1_000_000_000_000.0)}"
+            value >= 1_000_000_000.0 -> "${currency.symbol}${String.format(Locale.US, "%.2fB", value / 1_000_000_000.0)}"
+            value >= 1_000_000.0 -> "${currency.symbol}${String.format(Locale.US, "%.2fM", value / 1_000_000.0)}"
+            else -> formatFiat(value, currency, 0)
         }
     }
+
+    fun formatCompactUsd(value: Double?): String = formatCompactFiat(value, FiatCurrency.USD)
 
     fun formatCompactSupply(value: Double?, symbol: String): String {
         if (value == null || value <= 0.0) return "—"
@@ -186,23 +249,6 @@ object CurrencyFormatter {
             else -> "${formatCrypto(value, 0)} $symbol"
         }
     }
-
-    /**
-     * Formats INR using standard Indian numbering system (e.g. ₹1,05,872.32).
-     */
-    fun formatInr(value: Double, decimals: Int = 2): String {
-        val negative = value < 0
-        val absValue = abs(value)
-        val raw = String.format(Locale.US, "%.${decimals}f", absValue)
-        val dotIndex = raw.indexOf('.')
-        val integerPart = if (dotIndex >= 0) raw.substring(0, dotIndex) else raw
-        val fractionPart = if (dotIndex >= 0) raw.substring(dotIndex) else ""
-        val grouped = groupIndian(integerPart)
-        return "${if (negative) "-" else ""}₹$grouped$fractionPart"
-    }
-
-    fun formatSmartInr(value: Double): String =
-        if (value >= 1000.0) formatInr(value, 0) else formatInr(value, 2)
 
     private fun groupIndian(digits: String): String {
         if (digits.length <= 3) return digits
@@ -234,6 +280,11 @@ object CurrencyFormatter {
     fun formatTime(timestampMs: Long): String {
         if (timestampMs <= 0L) return "—"
         return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestampMs))
+    }
+
+    fun formatDateTime(timestampMs: Long): String {
+        if (timestampMs <= 0L) return "—"
+        return SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(timestampMs))
     }
 
     fun formatChartDateTime(timestampMs: Long, isShortRange: Boolean): String {

@@ -1,53 +1,100 @@
 package com.example.core.security
 
+import android.content.Context
+import org.bouncycastle.crypto.digests.SHA512Digest
+import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
+import org.bouncycastle.crypto.params.KeyParameter
 import java.security.SecureRandom
+import java.text.Normalizer
 
 /**
- * Generates CSPRNG-backed entropy and BIP-39 compatible preview recovery phrases.
+ * Authentic BIP-39 mnemonic generator, checksum validator, and PBKDF2-HMAC-SHA512 seed deriver.
  *
- * NOTE: Full BIP-39 English 2048-word checksum + BIP-32/44 secp256k1 derivation will be
- * plugged into this module before enabling live mainnet transactions.
- * Recovery phrases are NEVER logged or transmitted over the network.
+ * Uses the official 2048-word BIP-39 English wordlist bundled in `assets/bip39_english.txt`.
+ * Recovery phrases and derived seeds are NEVER logged or transmitted over the network.
  */
 object SecureWalletGenerator {
 
     private val secureRandom = SecureRandom()
+    @Volatile
+    private var cachedWordList: List<String>? = null
 
-    // Curated standard BIP-39 English sample vocabulary for UI/testnet workflow verification.
-    private val wordPool = listOf(
-        "abandon", "ability", "able", "about", "above", "absent", "absorb", "abstract",
-        "absurd", "abuse", "access", "accident", "account", "accuse", "achieve", "acid",
-        "acoustic", "acquire", "across", "act", "action", "actor", "actress", "actual",
-        "adapt", "add", "addict", "address", "adjust", "admit", "adult", "advance",
-        "advice", "aerobic", "affair", "afford", "afraid", "again", "age", "agent",
-        "agree", "ahead", "aim", "air", "airport", "aisle", "alarm", "album",
-        "alert", "alien", "all", "alley", "allow", "almost", "alone", "alpha",
-        "already", "also", "alter", "always", "amateur", "amazing", "among", "amount",
-        "anchor", "ancient", "anger", "angle", "animal", "ankle", "announce", "annual",
-        "answer", "antenna", "antique", "anxiety", "apart", "apology", "appear", "apple",
-        "approve", "april", "arch", "arctic", "area", "arena", "argue", "arm",
-        "armor", "army", "around", "arrange", "arrest", "arrive", "arrow", "art",
-        "artist", "artwork", "ask", "aspect", "assault", "asset", "assist", "assume",
-        "atlas", "atom", "attack", "attend", "attitude", "attract", "auction", "audit",
-        "august", "aunt", "author", "auto", "autumn", "average", "avocado", "avoid",
-        "awake", "aware", "awesome", "awful", "awkward", "axis", "badge", "balance"
-    )
+    fun loadWordList(context: Context): List<String> {
+        cachedWordList?.let { return it }
+        synchronized(this) {
+            cachedWordList?.let { return it }
+            val loaded = context.assets.open("bip39_english.txt").bufferedReader().useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            }
+            require(loaded.size == 2048) { "Invalid BIP-39 wordlist size: ${loaded.size}" }
+            cachedWordList = loaded
+            return loaded
+        }
+    }
+
+    fun setWordListForTest(words: List<String>) {
+        require(words.size == 2048) { "BIP-39 wordlist must contain exactly 2048 words." }
+        cachedWordList = words
+    }
+
+    fun wordListOrNull(): List<String>? = cachedWordList
 
     fun generateEntropyBytes(byteCount: Int = 16): ByteArray {
         require(byteCount == 16 || byteCount == 32) { "Entropy must be 128-bit (16) or 256-bit (32) bytes." }
         return ByteArray(byteCount).also { secureRandom.nextBytes(it) }
     }
 
-    fun generateRecoveryPhrase(wordCount: Int = 12): List<String> {
+    /**
+     * Generates a valid BIP-39 recovery phrase with SHA-256 checksum bits.
+     */
+    fun generateRecoveryPhrase(wordCount: Int = 12, wordList: List<String>? = cachedWordList): List<String> {
         require(wordCount == 12 || wordCount == 24) { "Recovery phrase must be 12 or 24 words." }
-        val entropy = generateEntropyBytes(if (wordCount == 12) 16 else 32)
-        return List(wordCount) { index ->
-            val mixed = ((entropy[index % entropy.size].toInt() and 0xFF) xor (secureRandom.nextInt(wordPool.size)))
-            wordPool[mixed % wordPool.size]
+        val words = wordList ?: error("BIP-39 wordlist must be loaded before generating a recovery phrase.")
+        require(words.size == 2048) { "BIP-39 wordlist must contain exactly 2048 words." }
+        val entropyBytes = if (wordCount == 12) 16 else 32
+        val entropy = generateEntropyBytes(entropyBytes)
+        return try {
+            entropyToMnemonic(entropy, words)
+        } finally {
+            entropy.fill(0)
         }
     }
 
-    fun validateMnemonicPhrase(rawInput: String): MnemonicValidationResult {
+    fun entropyToMnemonic(entropy: ByteArray, wordList: List<String>): List<String> {
+        require(entropy.size == 16 || entropy.size == 32) { "Entropy must be 16 or 32 bytes." }
+        require(wordList.size == 2048) { "BIP-39 wordlist must contain 2048 words." }
+        val hash = CryptoEncoding.sha256(entropy)
+        val entBits = entropy.size * 8
+        val checksumBits = entBits / 32
+        val totalBits = entBits + checksumBits
+
+        val bitStream = BooleanArray(totalBits)
+        for (i in 0 until entBits) {
+            val b = entropy[i / 8].toInt() and 0xFF
+            bitStream[i] = ((b ushr (7 - (i % 8))) and 1) == 1
+        }
+        for (i in 0 until checksumBits) {
+            val b = hash[i / 8].toInt() and 0xFF
+            bitStream[entBits + i] = ((b ushr (7 - (i % 8))) and 1) == 1
+        }
+
+        val wordCount = totalBits / 11
+        return List(wordCount) { wIdx ->
+            var value = 0
+            for (b in 0 until 11) {
+                value = (value shl 1) or if (bitStream[wIdx * 11 + b]) 1 else 0
+            }
+            wordList[value]
+        }
+    }
+
+    /**
+     * Validates word count, English BIP-39 dictionary membership (when loaded), and SHA-256 checksum.
+     */
+    fun validateMnemonicPhrase(
+        rawInput: String,
+        wordList: List<String>? = cachedWordList
+    ): MnemonicValidationResult {
         val words = rawInput.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.isEmpty()) {
             return MnemonicValidationResult(false, "Please enter your 12 or 24-word recovery phrase.")
@@ -58,14 +105,70 @@ object SecureWalletGenerator {
                 "Expected 12 or 24 words (found ${words.size})."
             )
         }
-        val invalidWord = words.firstOrNull { !it.matches(Regex("^[a-z]{3,12}$")) }
-        if (invalidWord != null) {
+        val invalidSyntax = words.firstOrNull { !it.matches(Regex("^[a-z]{3,12}$")) }
+        if (invalidSyntax != null) {
             return MnemonicValidationResult(
                 false,
-                "Each word must contain only lowercase letters."
+                "Each recovery word must contain only lowercase English letters."
             )
         }
+
+        if (wordList != null && wordList.size == 2048) {
+            val indexMap = wordList.withIndex().associate { it.value to it.index }
+            val unknownWord = words.firstOrNull { !indexMap.containsKey(it) }
+            if (unknownWord != null) {
+                return MnemonicValidationResult(
+                    false,
+                    "One or more words are not in the standard BIP-39 English wordlist."
+                )
+            }
+
+            // Verify SHA-256 checksum
+            val totalBits = words.size * 11
+            val checksumBits = totalBits / 33
+            val entBits = totalBits - checksumBits
+            val bits = BooleanArray(totalBits)
+            words.forEachIndexed { wIdx, w ->
+                val idx = indexMap[w]!!
+                for (b in 0 until 11) {
+                    bits[wIdx * 11 + b] = ((idx ushr (10 - b)) and 1) == 1
+                }
+            }
+            val entropy = ByteArray(entBits / 8)
+            for (i in 0 until entBits) {
+                if (bits[i]) {
+                    entropy[i / 8] = (entropy[i / 8].toInt() or (1 shl (7 - (i % 8)))).toByte()
+                }
+            }
+            val hash = CryptoEncoding.sha256(entropy)
+            entropy.fill(0)
+            for (i in 0 until checksumBits) {
+                val expectedBit = (((hash[i / 8].toInt() and 0xFF) ushr (7 - (i % 8))) and 1) == 1
+                if (bits[entBits + i] != expectedBit) {
+                    return MnemonicValidationResult(
+                        false,
+                        "Recovery phrase checksum is invalid. Please double-check word order and spelling."
+                    )
+                }
+            }
+        }
+
         return MnemonicValidationResult(true, null, words)
+    }
+
+    /**
+     * Derives the 64-byte BIP-39 seed via PBKDF2-HMAC-SHA512 (2048 iterations).
+     */
+    fun mnemonicToSeed(words: List<String>, passphrase: String = ""): ByteArray {
+        val mnemonicNormalized = Normalizer.normalize(words.joinToString(" "), Normalizer.Form.NFKD)
+        val saltNormalized = Normalizer.normalize("mnemonic$passphrase", Normalizer.Form.NFKD)
+        val generator = PKCS5S2ParametersGenerator(SHA512Digest())
+        generator.init(
+            mnemonicNormalized.toByteArray(Charsets.UTF_8),
+            saltNormalized.toByteArray(Charsets.UTF_8),
+            2048
+        )
+        return (generator.generateDerivedMacParameters(512) as KeyParameter).key
     }
 
     data class MnemonicValidationResult(

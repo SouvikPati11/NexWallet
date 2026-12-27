@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,16 +28,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.data.CurrencyFormatter
+import com.example.core.model.AssetBalanceStatus
 import com.example.core.model.CryptoAsset
+import com.example.core.model.FiatCurrency
 import com.example.core.model.MainUiState
 import com.example.ui.components.AllocationSlice
 import com.example.ui.components.CoinBadgeIcon
-import com.example.ui.components.DemoTestnetBadge
 import com.example.ui.components.DonutAllocationChart
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.NetworkStandardChip
 import com.example.ui.components.NexCard
 import com.example.ui.components.SectionHeader
@@ -41,18 +49,28 @@ import com.example.ui.theme.CoinBnbYellow
 import com.example.ui.theme.CoinEthereumPurple
 import com.example.ui.theme.CoinTronRed
 import com.example.ui.theme.CoinUsdtTeal
+import com.example.ui.theme.NexSuccess
+import com.example.ui.theme.NexTheme
+import com.example.ui.theme.NexWarning
 import java.util.Locale
+
+private val CoinSolanaTeal = Color(0xFF14F195)
 
 @Composable
 fun PortfolioScreen(
     uiState: MainUiState,
     onAssetClick: (String) -> Unit,
-    onRefreshPrices: () -> Unit,
+    onRefreshAll: () -> Unit,
     onNavigateMarket: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val primaryCurrency = uiState.selectedFiatCurrency
+    val secondaryCurrency = if (primaryCurrency == FiatCurrency.USD) FiatCurrency.INR else FiatCurrency.USD
+    val fxRates = uiState.fxRates
+
+    val totalPrimary = uiState.totalBalanceIn(primaryCurrency)
+    val totalSecondary = uiState.totalBalanceIn(secondaryCurrency)
     val totalUsd = uiState.totalBalanceUsd
-    val totalInr = uiState.totalBalanceInr
 
     val slices = remember(uiState.assets, totalUsd) {
         if (totalUsd == null || totalUsd <= 0.0) emptyList()
@@ -62,6 +80,7 @@ fun PortfolioScreen(
                 "BTC" to CoinBitcoinOrange,
                 "ETH" to CoinEthereumPurple,
                 "BNB" to CoinBnbYellow,
+                "SOL" to CoinSolanaTeal,
                 "USDT" to CoinUsdtTeal,
                 "TRX" to CoinTronRed
             )
@@ -91,21 +110,49 @@ fun PortfolioScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Portfolio",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DemoTestnetBadge(label = "DEMO BALANCES")
-                        MarketStatusChip(status = uiState.marketStatus, onRetry = onRefreshPrices)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Portfolio",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NetworkModeBadge(
+                                label = "On-Chain",
+                                tint = NexSuccess,
+                                containerColor = NexTheme.colors.successContainer
+                            )
+                            MarketStatusChip(status = uiState.marketStatus, onRetry = onRefreshAll)
+                        }
+                    }
+                    IconButton(
+                        onClick = onRefreshAll,
+                        modifier = Modifier.testTag("portfolio_refresh_button")
+                    ) {
+                        if (uiState.isRefreshingBalances || uiState.isRefreshingMarket) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh portfolio balances",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     }
                 }
             }
 
-            // Donut Chart & Summary Card matching reference UI
+            // Donut Chart & Summary Card
             item {
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -145,8 +192,9 @@ fun PortfolioScreen(
                             Text(
                                 text = when {
                                     !uiState.isBalanceVisible -> "••••••"
-                                    totalUsd != null -> CurrencyFormatter.formatUsd(totalUsd)
-                                    else -> "Price N/A"
+                                    totalPrimary != null -> CurrencyFormatter.formatFiat(totalPrimary, primaryCurrency)
+                                    uiState.isRefreshingBalances -> "Syncing…"
+                                    else -> "—"
                                 },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -154,9 +202,10 @@ fun PortfolioScreen(
                             )
                             Text(
                                 text = when {
-                                    !uiState.isBalanceVisible -> "≈ ₹••••••"
-                                    totalInr != null -> "≈ ${CurrencyFormatter.formatInr(totalInr)}"
-                                    else -> "Refresh for live value"
+                                    !uiState.isBalanceVisible -> "≈ ${secondaryCurrency.symbol}••••••"
+                                    totalSecondary != null -> "≈ ${CurrencyFormatter.formatFiat(totalSecondary, secondaryCurrency)}"
+                                    !uiState.walletInitialized -> "Create or import a wallet"
+                                    else -> "Tap refresh to sync"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -166,7 +215,13 @@ fun PortfolioScreen(
 
                             if (slices.isEmpty()) {
                                 Text(
-                                    text = "Allocation appears when live CoinGecko prices load.",
+                                    text = if (!uiState.walletInitialized) {
+                                        "Allocation appears once your wallet has on-chain balances."
+                                    } else if (uiState.isRefreshingBalances) {
+                                        "Reading BTC, ETH, BSC, TRON & Solana balances…"
+                                    } else {
+                                        "No non-zero on-chain balances found yet."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -207,9 +262,19 @@ fun PortfolioScreen(
                 }
             }
 
+            if (uiState.balanceSyncError != null) {
+                item {
+                    Text(
+                        text = "Sync notice: ${uiState.balanceSyncError}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexWarning
+                    )
+                }
+            }
+
             item {
                 SectionHeader(
-                    title = "Your Assets (DEMO)",
+                    title = "Your Assets",
                     actionLabel = "Market >",
                     onActionClick = onNavigateMarket
                 )
@@ -218,6 +283,8 @@ fun PortfolioScreen(
             items(uiState.assets, key = { it.id }) { asset ->
                 PortfolioAssetCard(
                     asset = asset,
+                    primaryCurrency = primaryCurrency,
+                    fxRates = fxRates,
                     isBalanceVisible = uiState.isBalanceVisible,
                     onClick = { onAssetClick(asset.id) }
                 )
@@ -229,9 +296,27 @@ fun PortfolioScreen(
 @Composable
 private fun PortfolioAssetCard(
     asset: CryptoAsset,
+    primaryCurrency: FiatCurrency,
+    fxRates: Map<String, Double>,
     isBalanceVisible: Boolean,
     onClick: () -> Unit
 ) {
+    val balText = when {
+        !isBalanceVisible -> "••• ${asset.symbol}"
+        asset.balance != null -> "${CurrencyFormatter.formatCrypto(asset.balance, 4)} ${asset.symbol}"
+        asset.balanceStatus == AssetBalanceStatus.SYNCING -> "Syncing…"
+        asset.balanceStatus == AssetBalanceStatus.ERROR -> "Unavailable"
+        asset.balanceStatus == AssetBalanceStatus.NO_ADDRESS -> "No address"
+        else -> "—"
+    }
+    val valText = when {
+        !isBalanceVisible -> "••••"
+        asset.balance == null -> asset.balanceError?.take(28) ?: asset.network.shortName
+        else -> asset.valueIn(primaryCurrency, fxRates)?.let {
+            CurrencyFormatter.formatFiat(it, primaryCurrency)
+        } ?: "Rate unavailable"
+    }
+
     NexCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -274,25 +359,16 @@ private fun PortfolioAssetCard(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = if (isBalanceVisible) {
-                        "${CurrencyFormatter.formatCrypto(asset.balance, 4)} ${asset.symbol}"
-                    } else {
-                        "••• ${asset.symbol}"
-                    },
+                    text = balText,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (isBalanceVisible) {
-                        val u = asset.valueUsd?.let { CurrencyFormatter.formatUsd(it) }
-                        val r = asset.valueInr?.let { CurrencyFormatter.formatInr(it) }
-                        if (u != null && r != null) "$u • $r" else "Price unavailable"
-                    } else {
-                        "••••"
-                    },
+                    text = valText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (asset.balanceStatus == AssetBalanceStatus.ERROR) NexWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }

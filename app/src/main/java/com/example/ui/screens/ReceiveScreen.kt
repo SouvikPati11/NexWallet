@@ -25,13 +25,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -53,8 +56,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.model.CryptoAsset
 import com.example.ui.components.CoinBadgeIcon
-import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.GradientPrimaryButton
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.NetworkStandardChip
 import com.example.ui.components.NexCard
 import com.example.ui.components.NexTopBar
@@ -70,6 +74,8 @@ fun ReceiveScreen(
     assets: List<CryptoAsset>,
     selectedAssetId: String,
     onSelectAsset: (String) -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenWalletSetup: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -105,7 +111,19 @@ fun ReceiveScreen(
         ) {
             NexTopBar(
                 title = "Receive Crypto",
-                onBack = onBack
+                onBack = onBack,
+                trailing = {
+                    IconButton(
+                        onClick = onOpenHistory,
+                        modifier = Modifier.testTag("receive_history_nav_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = "View receive history",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
             )
 
             if (selectedAsset == null) {
@@ -123,7 +141,7 @@ fun ReceiveScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Network / Asset selector pills
+                // Network / Asset selector pills (includes BTC, ETH, BNB, TRX, SOL & all USDT standards)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,123 +172,179 @@ fun ReceiveScreen(
                     }
                 }
 
-                DemoTestnetBadge(label = "${selectedAsset.network.testnetName} • Demo Address")
+                NetworkModeBadge(
+                    label = "${selectedAsset.network.displayName} Mainnet",
+                    tint = NexSuccess,
+                    containerColor = NexTheme.colors.successContainer
+                )
 
-                // QR Code Card
-                NexCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(22.dp)
-                ) {
-                    Column(
+                if (selectedAsset.receiveAddress.isBlank()) {
+                    NexCard(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        contentPadding = PaddingValues(16.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        EmptyStatePanel(
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            title = "No wallet address yet",
+                            subtitle = "Create a new wallet or import an existing BIP-39 recovery phrase to derive your ${selectedAsset.network.displayName} address on-device.",
+                            actionLabel = "Set Up Wallet",
+                            onAction = onOpenWalletSetup
+                        )
+                    }
+                } else {
+                    // QR Code Card
+                    NexCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(22.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            CoinBadgeIcon(
-                                symbol = selectedAsset.symbol,
-                                size = 34.dp,
-                                network = selectedAsset.network,
-                                showNetworkBadge = true
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CoinBadgeIcon(
+                                    symbol = selectedAsset.symbol,
+                                    size = 34.dp,
+                                    network = selectedAsset.network,
+                                    showNetworkBadge = true
+                                )
+                                Text(
+                                    text = selectedAsset.fullNameWithStandard,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (selectedAsset.tokenStandardLabel != null) {
+                                    NetworkStandardChip(label = selectedAsset.tokenStandardLabel)
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                QrCodeCard(
+                                    data = selectedAsset.receiveAddress,
+                                    size = 216.dp,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+
                             Text(
-                                text = selectedAsset.fullNameWithStandard,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontWeight = FontWeight.Bold
+                                text = "${selectedAsset.network.displayName} Address • ${selectedAsset.network.derivationPath}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
-                            if (selectedAsset.tokenStandardLabel != null) {
-                                NetworkStandardChip(label = selectedAsset.tokenStandardLabel)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = selectedAsset.receiveAddress,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .testTag("receive_address_text")
+                                )
                             }
                         }
+                    }
 
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            QrCodeCard(
-                                data = selectedAsset.receiveAddress,
-                                size = 216.dp,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-
-                        Text(
-                            text = "${selectedAsset.network.displayName} Address",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    // Copy & Share Actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        GradientPrimaryButton(
+                            text = if (copied) "Copied!" else "Copy Address",
+                            onClick = {
+                                clipboard.setText(AnnotatedString(selectedAsset.receiveAddress))
+                                copied = true
+                            },
+                            modifier = Modifier.weight(1f),
+                            height = 50.dp,
+                            testTag = "receive_copy_button"
                         )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.fillMaxWidth()
+                        OutlinedButton(
+                            onClick = {
+                                val sendIntent = Intent().apply {
+                                    action = Intent.ACTION_SEND
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "My NexWallet ${selectedAsset.fullNameWithStandard} (${selectedAsset.network.displayName}) address:\n${selectedAsset.receiveAddress}"
+                                    )
+                                    type = "text/plain"
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Share wallet address"))
+                            },
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .height(50.dp)
+                                .testTag("receive_share_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                         ) {
+                            Icon(
+                                imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.Share,
+                                contentDescription = "Share wallet address",
+                                tint = if (copied) NexSuccess else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = selectedAsset.receiveAddress,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = JetBrainsMono,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                                    .testTag("receive_address_text")
+                                text = "Share",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
-                }
 
-                // Copy & Share Actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    GradientPrimaryButton(
-                        text = if (copied) "Copied!" else "Copy Address",
-                        onClick = {
-                            clipboard.setText(AnnotatedString(selectedAsset.receiveAddress))
-                            copied = true
-                        },
-                        modifier = Modifier.weight(1f),
-                        height = 50.dp,
-                        testTag = "receive_copy_button"
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val sendIntent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "My NexWallet ${selectedAsset.fullNameWithStandard} (${selectedAsset.network.testnetName}) address:\n${selectedAsset.receiveAddress}"
-                                )
-                                type = "text/plain"
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share wallet address"))
-                        },
-                        modifier = Modifier
-                            .weight(0.75f)
-                            .height(50.dp)
-                            .testTag("receive_share_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                    // Receive History & Explorer Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.Share,
-                            contentDescription = "Share wallet address",
-                            tint = if (copied) NexSuccess else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Share",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        OutlinedButton(
+                            onClick = onOpenHistory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("receive_view_history_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Receive History")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                openSafeHttpsUrl(
+                                    context,
+                                    "${selectedAsset.network.addressExplorerBase}${selectedAsset.receiveAddress}"
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("receive_explorer_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(selectedAsset.network.explorerName)
+                        }
                     }
                 }
 

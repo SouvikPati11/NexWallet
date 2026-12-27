@@ -140,10 +140,7 @@ fun InteractiveHistoricalChart(
     val maxVal = remember(points) { points.maxOf { it.price } }
     val midVal = (minVal + maxVal) / 2.0
     val formatPrice: (Double) -> String = remember(currency) {
-        { value ->
-            if (currency == FiatCurrency.INR) CurrencyFormatter.formatSmartInr(value)
-            else CurrencyFormatter.formatSmartUsd(value)
-        }
+        { value -> CurrencyFormatter.formatSmartFiat(value, currency) }
     }
 
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }

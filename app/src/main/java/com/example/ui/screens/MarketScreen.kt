@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +18,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,13 +40,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.data.CurrencyFormatter
 import com.example.core.model.CryptoAsset
+import com.example.core.model.FiatCurrency
 import com.example.core.model.MainUiState
 import com.example.core.model.MarketFilter
+import com.example.core.model.MarketSortOption
 import com.example.core.model.MarketStatus
 import com.example.ui.components.CoinBadgeIcon
 import com.example.ui.components.EmptyStatePanel
@@ -54,10 +63,15 @@ fun MarketScreen(
     uiState: MainUiState,
     onSearchChange: (String) -> Unit,
     onFilterSelect: (MarketFilter) -> Unit,
+    onSortSelect: (MarketSortOption) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onRefresh: () -> Unit,
     onCoinClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currency = uiState.selectedFiatCurrency
+    val fxRates = uiState.fxRates
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -69,7 +83,7 @@ fun MarketScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Row(
@@ -103,7 +117,7 @@ fun MarketScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh live market prices",
+                                contentDescription = "Refresh market prices",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -111,27 +125,16 @@ fun MarketScreen(
                 }
             }
 
-            // Search bar
             item {
                 OutlinedTextField(
                     value = uiState.marketSearchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search coins...") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
+                    placeholder = { Text("Search Bitcoin, Solana, ETH…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (uiState.marketSearchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search query",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                             }
                         }
                     },
@@ -141,91 +144,117 @@ fun MarketScreen(
                         .fillMaxWidth()
                         .testTag("market_search_input"),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     )
                 )
             }
 
-            // Filter tabs (All, Top Gainers, Top Losers)
             item {
+                // Filter chips: All / Watchlist / Top Gainers / Top Losers
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MarketFilter.entries.forEach { filter ->
-                        val selected = uiState.selectedMarketFilter == filter
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onFilterSelect(filter) }
-                                .padding(vertical = 6.dp, horizontal = 2.dp)
-                                .testTag("market_filter_${filter.name.lowercase()}"),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        FilterChip(
+                            selected = uiState.selectedMarketFilter == filter,
+                            onClick = { onFilterSelect(filter) },
+                            label = { Text(filter.label) },
+                            modifier = Modifier.testTag("market_filter_${filter.name.lowercase()}"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(if (selected) 36.dp else 0.dp)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
+                        )
                     }
                 }
             }
 
-            val status = uiState.marketStatus
-            if (status is MarketStatus.Loading && !uiState.hasLiveOrCachedPrices) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            } else if (status is MarketStatus.Error && !uiState.hasLiveOrCachedPrices) {
-                item {
-                    EmptyStatePanel(
-                        icon = Icons.Rounded.CloudOff,
-                        title = "Live market prices unavailable",
-                        subtitle = status.message,
-                        actionLabel = "Retry",
-                        onAction = onRefresh
+            item {
+                // Sort row: Market Cap / Price / 24h %
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Sort:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            } else {
-                val coins = uiState.filteredMarketCoins
-                if (coins.isEmpty()) {
-                    item {
-                        EmptyStatePanel(
-                            icon = Icons.Rounded.Search,
-                            title = "No matching coins",
-                            subtitle = "Try searching for BTC, ETH, BNB, TRX, or USDT.",
-                            actionLabel = "Clear Search",
-                            onAction = { onSearchChange("") }
+                    MarketSortOption.entries.forEach { opt ->
+                        FilterChip(
+                            selected = uiState.selectedMarketSort == opt,
+                            onClick = { onSortSelect(opt) },
+                            label = { Text(opt.label) },
+                            modifier = Modifier.testTag("market_sort_${opt.name.lowercase()}"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.secondary
+                            )
                         )
                     }
-                } else {
+                }
+            }
+
+            val coins = uiState.filteredMarketCoins
+            when {
+                uiState.marketStatus is MarketStatus.Loading && !uiState.hasLiveOrCachedPrices -> {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                uiState.marketStatus is MarketStatus.Error && !uiState.hasLiveOrCachedPrices -> {
+                    item {
+                        EmptyStatePanel(
+                            icon = Icons.Rounded.CloudOff,
+                            title = "Market data unavailable",
+                            subtitle = uiState.marketStatus.message,
+                            actionLabel = "Retry",
+                            onAction = onRefresh
+                        )
+                    }
+                }
+                coins.isEmpty() -> {
+                    item {
+                        EmptyStatePanel(
+                            icon = if (uiState.selectedMarketFilter == MarketFilter.FAVORITES) Icons.Rounded.StarBorder else Icons.Rounded.Search,
+                            title = if (uiState.selectedMarketFilter == MarketFilter.FAVORITES) "No watchlist coins yet" else "No matching coins",
+                            subtitle = if (uiState.selectedMarketFilter == MarketFilter.FAVORITES) {
+                                "Tap the star icon on any cryptocurrency to add it to your watchlist."
+                            } else {
+                                "Try searching for BTC, ETH, BNB, TRX, USDT, or SOL."
+                            },
+                            actionLabel = "Show All",
+                            onAction = {
+                                onSearchChange("")
+                                onFilterSelect(MarketFilter.ALL)
+                            }
+                        )
+                    }
+                }
+                else -> {
                     items(coins, key = { it.id }) { coin ->
-                        MarketCoinRow(
+                        MarketCoinCard(
                             coin = coin,
+                            currency = currency,
+                            fxRates = fxRates,
+                            isFavorite = uiState.favoriteCoinIds.contains(coin.coinGeckoId),
+                            onToggleFavorite = { onToggleFavorite(coin.coinGeckoId) },
                             onClick = { onCoinClick(coin.id) }
                         )
                     }
@@ -234,87 +263,129 @@ fun MarketScreen(
 
             item {
                 Text(
-                    text = "Market data provided by CoinGecko public API v3.",
+                    text = "Source: CoinGecko public market data • Primary display: ${currency.code} (${currency.symbol.trim()})",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
             }
+            item { Spacer(modifier = Modifier.height(72.dp)) }
         }
     }
 }
 
 @Composable
-private fun MarketCoinRow(
+private fun MarketCoinCard(
     coin: CryptoAsset,
+    currency: FiatCurrency,
+    fxRates: Map<String, Double>,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
-    val isPositive = (coin.change24hPercent ?: 0.0) >= 0.0
-    val changeColor = if (isPositive) NexSuccess else NexError
-    val displayName = if (coin.symbol == "USDT") "Tether" else coin.name
+    val pct = coin.change24hPercent
+    val isPositive = (pct ?: 0.0) >= 0.0
+    val changeColor = when {
+        pct == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        isPositive -> NexSuccess
+        else -> NexError
+    }
+    val primaryPrice = coin.priceIn(currency, fxRates)
+    val usdRate = fxRates[currency.code]
+    val mCapFiat = coin.marketCapUsdRaw?.let {
+        if (currency == FiatCurrency.USD) it else usdRate?.let { r -> it * r }
+    }
+    val volFiat = coin.volume24hUsdRaw?.let {
+        if (currency == FiatCurrency.USD) it else usdRate?.let { r -> it * r }
+    }
 
     NexCard(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
             .testTag("market_coin_${coin.symbol.lowercase()}"),
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CoinBadgeIcon(symbol = coin.symbol, size = 44.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1.1f)) {
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = coin.symbol,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CoinBadgeIcon(symbol = coin.symbol, size = 40.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = coin.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = coin.symbol,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (coin.sparkline7d.size >= 2) {
+                    SparklineChart(
+                        data = coin.sparkline7d,
+                        isPositive = isPositive,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = primaryPrice?.let { CurrencyFormatter.formatSmartFiat(it, currency) } ?: "—",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = pct?.let { "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(it)}" } ?: "—",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = changeColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.testTag("market_fav_${coin.symbol.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = if (isFavorite) "Remove from watchlist" else "Add to watchlist",
+                        tint = if (isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = coin.priceUsd?.let { CurrencyFormatter.formatSmartUsd(it) } ?: "—",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = coin.priceInr?.let { CurrencyFormatter.formatSmartInr(it) } ?: "—",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "MCap: ${CurrencyFormatter.formatCompactFiat(mCapFiat, currency)}",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = coin.change24hPercent?.let {
-                        "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(it)}"
-                    } ?: "—",
+                    text = "24h Vol: ${CurrencyFormatter.formatCompactFiat(volFiat, currency)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (coin.change24hPercent != null) changeColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (currency != FiatCurrency.USD && coin.priceUsd != null) {
+                    Text(
+                        text = CurrencyFormatter.formatSmartUsd(coin.priceUsd),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            SparklineChart(
-                data = coin.sparkline7d,
-                isPositive = isPositive,
-                strokeWidth = 2.dp,
-                modifier = Modifier
-                    .width(64.dp)
-                    .height(32.dp)
-            )
         }
     }
 }

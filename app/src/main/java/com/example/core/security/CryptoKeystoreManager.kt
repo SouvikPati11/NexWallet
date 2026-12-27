@@ -73,6 +73,10 @@ class CryptoKeystoreManager(
         return String(plaintextBytes, Charsets.UTF_8)
     }
 
+    fun tryDecrypt(payload: String): Result<String> = runCatching {
+        decrypt(payload)
+    }
+
     fun isKeystoreAvailable(): Boolean {
         return try {
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

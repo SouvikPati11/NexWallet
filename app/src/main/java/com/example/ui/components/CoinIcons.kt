@@ -38,6 +38,7 @@ fun coinAccentColor(symbol: String): Color = when (symbol.uppercase()) {
     "BNB" -> CoinBnbYellow
     "TRX" -> CoinTronRed
     "USDT" -> CoinUsdtTeal
+    "SOL" -> Color(0xFF14F195)
     else -> CoinEthereumPurple
 }
 
@@ -65,11 +66,19 @@ fun CoinBadgeIcon(
 
             // Rich subtle radial gradient sphere background
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(baseColor.copy(alpha = 0.92f), baseColor),
-                    center = Offset(w * 0.35f, h * 0.28f),
-                    radius = w * 0.85f
-                ),
+                brush = if (upper == "SOL") {
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF9945FF), Color(0xFF14F195)),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h)
+                    )
+                } else {
+                    Brush.radialGradient(
+                        colors = listOf(baseColor.copy(alpha = 0.92f), baseColor),
+                        center = Offset(w * 0.35f, h * 0.28f),
+                        radius = w * 0.85f
+                    )
+                },
                 radius = w / 2f
             )
 
@@ -173,6 +182,31 @@ fun CoinBadgeIcon(
                     }
                     drawPath(ring, Color.White, style = Stroke(width = w * 0.058f, cap = StrokeCap.Round))
                 }
+
+                "SOL" -> {
+                    val barH = h * 0.10f
+                    val skew = w * 0.08f
+                    val left = w * 0.24f
+                    val right = w * 0.76f
+                    listOf(0.28f to false, 0.45f to true, 0.62f to false).forEach { (yf, flip) ->
+                        val top = h * yf
+                        val p = Path().apply {
+                            if (!flip) {
+                                moveTo(left + skew, top)
+                                lineTo(right, top)
+                                lineTo(right - skew, top + barH)
+                                lineTo(left, top + barH)
+                            } else {
+                                moveTo(left, top)
+                                lineTo(right - skew, top)
+                                lineTo(right, top + barH)
+                                lineTo(left + skew, top + barH)
+                            }
+                            close()
+                        }
+                        drawPath(p, Color.White)
+                    }
+                }
             }
         }
 
@@ -181,6 +215,7 @@ fun CoinBadgeIcon(
                 BlockchainNetwork.ETHEREUM -> CoinEthereumPurple
                 BlockchainNetwork.BNB_SMART_CHAIN -> CoinBnbYellow
                 BlockchainNetwork.TRON -> CoinTronRed
+                BlockchainNetwork.SOLANA -> Color(0xFF9945FF)
                 BlockchainNetwork.BITCOIN -> CoinBitcoinOrange
             }
             Box(

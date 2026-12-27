@@ -34,7 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.GradientPrimaryButton
 import com.example.ui.components.NexWalletBrandLockup
 import com.example.ui.components.SplashHeroOrbit
@@ -92,7 +92,7 @@ fun SplashScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(12.dp))
-            DemoTestnetBadge(label = "Non-Custodial • Testnet Mode")
+            NetworkModeBadge(label = "Non-Custodial • Multi-Chain Wallet")
             Spacer(modifier = Modifier.weight(0.6f))
 
             Box(

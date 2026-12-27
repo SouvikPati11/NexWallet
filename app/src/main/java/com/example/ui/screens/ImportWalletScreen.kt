@@ -39,7 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.security.SecureWalletGenerator
-import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.GradientPrimaryButton
 import com.example.ui.components.NexTopBar
 import com.example.ui.theme.JetBrainsMono
@@ -87,7 +87,7 @@ fun ImportWalletScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DemoTestnetBadge(label = "On-Device Validation • Testnet Mode")
+                NetworkModeBadge(label = "On-Device BIP-39 Validation")
 
                 Text(
                     text = "Restore with recovery phrase",

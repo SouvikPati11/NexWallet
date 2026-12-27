@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +47,7 @@ import androidx.navigation.navArgument
 import com.example.ui.components.GradientPrimaryButton
 import com.example.ui.components.NexBottomNavBar
 import com.example.ui.components.NexNavigationRail
+import com.example.ui.components.NexWalletLogoMark
 import com.example.ui.screens.BiometricLockScreen
 import com.example.ui.screens.CoinDetailScreen
 import com.example.ui.screens.CreateWalletFlowScreen
@@ -52,6 +56,7 @@ import com.example.ui.screens.ImportWalletScreen
 import com.example.ui.screens.MarketScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PortfolioScreen
+import com.example.ui.screens.ReceiveHistoryScreen
 import com.example.ui.screens.ReceiveScreen
 import com.example.ui.screens.SendScreen
 import com.example.ui.screens.SettingsScreen
@@ -81,6 +86,29 @@ fun NexWalletApp(
         viewModel.clearStatusMessage()
     }
 
+    // Wait for atomic DataStore hydration BEFORE deciding the initial start destination.
+    // Returning users with an initialized wallet go directly to HOME (behind BiometricLockScreen if enabled)
+    // and never see Welcome, Onboarding, or Wallet Setup on normal restarts.
+    if (!uiState.isPreferencesLoaded) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            NexWalletLogoMark(size = 76.dp)
+        }
+        return
+    }
+
+    val startDestination = remember(uiState.isPreferencesLoaded) {
+        when {
+            uiState.walletInitialized -> Routes.HOME
+            uiState.onboardingCompleted -> Routes.WALLET_SETUP
+            else -> Routes.SPLASH
+        }
+    }
+
     val topLevelRoutes = setOf(Routes.HOME, Routes.MARKET, Routes.PORTFOLIO, Routes.SETTINGS)
     val showNavigationChrome = currentRoute in topLevelRoutes
 
@@ -100,7 +128,7 @@ fun NexWalletApp(
         val navContent: @Composable (Modifier) -> Unit = { mod ->
             NavHost(
                 navController = navController,
-                startDestination = Routes.SPLASH,
+                startDestination = startDestination,
                 modifier = mod,
                 enterTransition = { fadeIn(tween(220)) },
                 exitTransition = { fadeOut(tween(180)) },
@@ -154,13 +182,7 @@ fun NexWalletApp(
                 composable(Routes.WALLET_SETUP) {
                     WalletSetupScreen(
                         onCreateNewWallet = { navController.navigate(Routes.CREATE_WALLET) },
-                        onImportExistingWallet = { navController.navigate(Routes.IMPORT_WALLET) },
-                        onExploreDemoDashboard = {
-                            viewModel.completeOnboarding()
-                            navController.navigate(Routes.HOME) {
-                                popUpTo(Routes.WALLET_SETUP) { inclusive = true }
-                            }
-                        }
+                        onImportExistingWallet = { navController.navigate(Routes.IMPORT_WALLET) }
                     )
                 }
 
@@ -196,7 +218,11 @@ fun NexWalletApp(
                     HomeScreen(
                         uiState = uiState,
                         onToggleBalanceVisibility = viewModel::toggleBalanceVisibility,
-                        onRefresh = { viewModel.refreshMarketPrices(isManual = true) },
+                        onRefreshAll = {
+                            viewModel.refreshMarketPrices(isManual = true)
+                            viewModel.refreshExchangeRates()
+                            viewModel.refreshOnChainBalancesAndFees(isManual = true)
+                        },
                         onNavigateSend = { assetId ->
                             if (assetId != null) viewModel.selectSendAsset(assetId)
                             navController.navigate(Routes.SEND)
@@ -205,15 +231,17 @@ fun NexWalletApp(
                             if (assetId != null) viewModel.selectReceiveAsset(assetId)
                             navController.navigate(Routes.RECEIVE)
                         },
+                        onNavigateReceiveHistory = {
+                            navController.navigate(Routes.RECEIVE_HISTORY)
+                        },
                         onNavigateMarket = { navigateTopLevel(Routes.MARKET) },
                         onNavigateCoinDetail = { id -> navController.navigate(Routes.coinDetail(id)) },
                         onOpenSwapInfo = {
                             infoSheetTitle = "Swap Coming Soon"
-                            infoSheetBody = "Decentralized swap routing across Ethereum, BNB Smart Chain, and TRON will be activated after testnet security verification. No mock trades are executed."
+                            infoSheetBody = "Decentralized swap routing across Ethereum, BNB Smart Chain, TRON, and Solana will be activated after signing and security verification completes. No simulated trades are executed."
                         },
-                        onOpenBuyInfo = {
-                            infoSheetTitle = "Buy Crypto (On-Ramp)"
-                            infoSheetBody = "Regulated INR/USD fiat on-ramp providers will be integrated after compliance review. Currently, NexWallet runs in safe Testnet / Demo preview mode."
+                        onOpenWalletSetup = {
+                            navController.navigate(Routes.WALLET_SETUP)
                         }
                     )
                 }
@@ -223,7 +251,12 @@ fun NexWalletApp(
                         uiState = uiState,
                         onSearchChange = viewModel::updateMarketSearch,
                         onFilterSelect = viewModel::setMarketFilter,
-                        onRefresh = { viewModel.refreshMarketPrices(isManual = true) },
+                        onSortSelect = viewModel::setMarketSort,
+                        onToggleFavorite = viewModel::toggleFavoriteCoin,
+                        onRefresh = {
+                            viewModel.refreshMarketPrices(isManual = true)
+                            viewModel.refreshExchangeRates()
+                        },
                         onCoinClick = { id -> navController.navigate(Routes.coinDetail(id)) }
                     )
                 }
@@ -232,7 +265,11 @@ fun NexWalletApp(
                     PortfolioScreen(
                         uiState = uiState,
                         onAssetClick = { id -> navController.navigate(Routes.coinDetail(id)) },
-                        onRefreshPrices = { viewModel.refreshMarketPrices(isManual = true) },
+                        onRefreshAll = {
+                            viewModel.refreshMarketPrices(isManual = true)
+                            viewModel.refreshExchangeRates()
+                            viewModel.refreshOnChainBalancesAndFees(isManual = true)
+                        },
                         onNavigateMarket = { navigateTopLevel(Routes.MARKET) }
                     )
                 }
@@ -241,10 +278,12 @@ fun NexWalletApp(
                     SettingsScreen(
                         uiState = uiState,
                         onSelectTheme = viewModel::setThemeMode,
+                        onSelectFiatCurrency = viewModel::setFiatCurrency,
+                        onRefreshFxRates = viewModel::refreshExchangeRates,
                         onRequestToggleBiometric = onRequestToggleBiometric,
                         onOpenWalletSetup = { navController.navigate(Routes.WALLET_SETUP) },
-                        onResetWalletDemo = {
-                            viewModel.resetWalletDemo()
+                        onResetWallet = {
+                            viewModel.resetWallet()
                             navController.navigate(Routes.WALLET_SETUP) {
                                 popUpTo(0) { inclusive = true }
                             }
@@ -256,6 +295,8 @@ fun NexWalletApp(
                     SendScreen(
                         assets = uiState.assets,
                         selectedAssetId = uiState.selectedSendAssetId,
+                        selectedCurrency = uiState.selectedFiatCurrency,
+                        fxRates = uiState.fxRates,
                         estimateFee = viewModel::estimateFee,
                         onSelectAsset = viewModel::selectSendAsset,
                         onValidateDraft = viewModel::validateAndBuildTransactionDraft,
@@ -268,6 +309,18 @@ fun NexWalletApp(
                         assets = uiState.assets,
                         selectedAssetId = uiState.selectedReceiveAssetId,
                         onSelectAsset = viewModel::selectReceiveAsset,
+                        onOpenHistory = { navController.navigate(Routes.RECEIVE_HISTORY) },
+                        onOpenWalletSetup = { navController.navigate(Routes.WALLET_SETUP) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.RECEIVE_HISTORY) {
+                    ReceiveHistoryScreen(
+                        uiState = uiState,
+                        onSelectNetworkFilter = viewModel::setReceiveHistoryFilter,
+                        onRefresh = { viewModel.refreshReceiveHistory(reset = true) },
+                        onLoadMore = { viewModel.refreshReceiveHistory(reset = false) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -282,8 +335,11 @@ fun NexWalletApp(
                         asset = asset,
                         selectedTimeframe = uiState.selectedChartTimeframe,
                         selectedCurrency = uiState.selectedChartCurrency,
+                        fxRates = uiState.fxRates,
                         chartState = uiState.chartState,
-                        onLoadChart = { coinGeckoId -> viewModel.loadChartForAsset(coinGeckoId) },
+                        onLoadChart = { coinGeckoId, forceRefresh ->
+                            viewModel.loadChartForAsset(coinGeckoId, forceRefresh = forceRefresh)
+                        },
                         onSelectTimeframe = viewModel::setChartTimeframe,
                         onSelectCurrency = viewModel::setChartCurrency,
                         onSend = { id ->

@@ -48,7 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.NetworkModeBadge
 import com.example.ui.components.GradientPrimaryButton
 import com.example.ui.components.NexTopBar
 import com.example.ui.theme.JetBrainsMono
@@ -110,7 +110,7 @@ fun CreateWalletFlowScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DemoTestnetBadge(label = "CSPRNG • Preview BIP-39 Vault")
+                NetworkModeBadge(label = "BIP-39 • AES-256-GCM Encrypted Vault")
 
                 Text(
                     text = "Back up your recovery phrase",
@@ -273,7 +273,7 @@ fun CreateWalletFlowScreen(
                             colors = CheckboxDefaults.colors(checkedColor = NexSuccess)
                         )
                         Text(
-                            text = "I understand NexWallet cannot recover my wallet if I lose this phrase, and this preview uses testnet mode.",
+                            text = "I understand NexWallet is non-custodial and cannot recover my wallet if I lose this phrase. I have backed it up securely offline.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onBackground
                         )
