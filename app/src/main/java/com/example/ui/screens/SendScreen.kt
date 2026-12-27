@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.blockchain.NetworkFeeEstimate
 import com.example.core.data.CurrencyFormatter
 import com.example.core.model.CryptoAsset
 import com.example.core.model.TransactionDraft
@@ -75,6 +76,7 @@ import com.example.ui.theme.NexWarning
 fun SendScreen(
     assets: List<CryptoAsset>,
     selectedAssetId: String,
+    estimateFee: (CryptoAsset) -> NetworkFeeEstimate,
     onSelectAsset: (String) -> Unit,
     onValidateDraft: (CryptoAsset, String, String) -> Result<TransactionDraft>,
     onBack: () -> Unit,
@@ -128,6 +130,8 @@ fun SendScreen(
                 return@Column
             }
 
+            val feeEstimate = remember(selectedAsset, assets) { estimateFee(selectedAsset) }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -135,9 +139,9 @@ fun SendScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                DemoTestnetBadge(label = "${selectedAsset.network.testnetName} • Broadcast Disabled")
+                DemoTestnetBadge(label = "DEMO • ${selectedAsset.network.testnetName}")
 
-                // Asset selector card
+                // Asset selector card matching reference UI
                 NexCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -185,7 +189,7 @@ fun SendScreen(
                     }
                 }
 
-                // Recipient address
+                // Recipient address with inline scan icon
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Recipient Address",
@@ -198,8 +202,15 @@ fun SendScreen(
                             recipientAddress = it
                             validationError = null
                         },
-                        placeholder = {
-                            Text(AddressValidator.formatHint(selectedAsset.network))
+                        placeholder = { Text(AddressValidator.formatHint(selectedAsset.network)) },
+                        trailingIcon = {
+                            IconButton(onClick = { showScannerNotice = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCodeScanner,
+                                    contentDescription = "Scan recipient QR code",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
@@ -208,13 +219,15 @@ fun SendScreen(
                             .fillMaxWidth()
                             .testTag("send_address_input"),
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
                         )
                     )
                 }
 
-                // Amount input + Max
+                // Amount input + MAX + symbol
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -227,7 +240,7 @@ fun SendScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Available: ${CurrencyFormatter.formatCrypto(selectedAsset.balance, 6)} ${selectedAsset.symbol}",
+                            text = "Demo Avail: ${CurrencyFormatter.formatCrypto(selectedAsset.balance, 6)} ${selectedAsset.symbol}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -285,25 +298,33 @@ fun SendScreen(
                             .fillMaxWidth()
                             .testTag("send_amount_input"),
                         colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
                         )
                     )
+                    val amtInr = selectedAsset.priceInr?.let { CurrencyFormatter.formatInr(parsedAmount * it) }
+                    val amtUsd = selectedAsset.priceUsd?.let { CurrencyFormatter.formatUsd(parsedAmount * it) }
                     Text(
-                        text = "≈ ${CurrencyFormatter.formatInr(parsedAmount * selectedAsset.priceInr)}  •  ${CurrencyFormatter.formatUsd(parsedAmount * selectedAsset.priceUsd)}",
+                        text = if (amtInr != null && amtUsd != null) "≈ $amtInr  •  $amtUsd" else "Live fiat equivalent unavailable",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                // Fee Breakdown Card — ZERO NexWallet Service Fee explicitly highlighted
+                // Fee Breakdown Card — ZERO NexWallet Service Fee explicitly separated
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(16.dp)
                 ) {
                     val isNativeFee = selectedAsset.networkFeeSymbol == selectedAsset.symbol
-                    val totalUsd = parsedAmount * selectedAsset.priceUsd + selectedAsset.networkFeeUsd
-                    val totalInr = parsedAmount * selectedAsset.priceInr + selectedAsset.networkFeeInr
+                    val totalUsd = if (selectedAsset.priceUsd != null && feeEstimate.feeUsd != null) {
+                        parsedAmount * selectedAsset.priceUsd + feeEstimate.feeUsd
+                    } else null
+                    val totalInr = if (selectedAsset.priceInr != null && feeEstimate.feeInr != null) {
+                        parsedAmount * selectedAsset.priceInr + feeEstimate.feeInr
+                    } else null
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
@@ -329,12 +350,14 @@ fun SendScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "${CurrencyFormatter.formatCrypto(selectedAsset.networkFeeAssetAmount, 6)} ${selectedAsset.networkFeeSymbol}",
+                                    text = "${CurrencyFormatter.formatCrypto(feeEstimate.feeAmount, 6)} ${feeEstimate.feeSymbol}",
                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
+                                val fInr = feeEstimate.feeInr?.let { CurrencyFormatter.formatInr(it) }
+                                val fUsd = feeEstimate.feeUsd?.let { CurrencyFormatter.formatUsd(it) }
                                 Text(
-                                    text = "≈ ${CurrencyFormatter.formatInr(selectedAsset.networkFeeInr)} (${CurrencyFormatter.formatUsd(selectedAsset.networkFeeUsd)})",
+                                    text = if (fInr != null && fUsd != null) "≈ $fInr ($fUsd)" else feeEstimate.estimatedConfirmation,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -373,14 +396,14 @@ fun SendScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Estimated Total",
+                                text = "Total",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontWeight = FontWeight.Bold
                             )
                             Column(horizontalAlignment = Alignment.End) {
                                 val displayCrypto = if (isNativeFee) {
-                                    "${CurrencyFormatter.formatCrypto(parsedAmount + selectedAsset.networkFeeAssetAmount, 6)} ${selectedAsset.symbol}"
+                                    "${CurrencyFormatter.formatCrypto(parsedAmount + feeEstimate.feeAmount, 6)} ${selectedAsset.symbol}"
                                 } else {
                                     "${CurrencyFormatter.formatCrypto(parsedAmount, 6)} ${selectedAsset.symbol} + fee"
                                 }
@@ -391,7 +414,11 @@ fun SendScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "≈ ${CurrencyFormatter.formatInr(totalInr)} (${CurrencyFormatter.formatUsd(totalUsd)})",
+                                    text = if (totalInr != null && totalUsd != null) {
+                                        "≈ ${CurrencyFormatter.formatInr(totalInr)} (${CurrencyFormatter.formatUsd(totalUsd)})"
+                                    } else {
+                                        "Network fee paid separately"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -437,7 +464,7 @@ fun SendScreen(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "NexWallet charges zero extra fees. Only the blockchain network fee applies.",
+                        text = "Zero NexWallet service fee. Only the blockchain network fee applies.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -515,7 +542,7 @@ fun SendScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = asset.network.displayName,
+                                    text = "${asset.network.displayName} • DEMO",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -545,7 +572,7 @@ fun SendScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Confirm Transaction",
+                    text = "Confirm Transaction (Testnet Preview)",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -566,14 +593,15 @@ fun SendScreen(
                         ConfirmRow("Network Fee", "${CurrencyFormatter.formatCrypto(draft.networkFeeAmount, 6)} ${draft.asset.networkFeeSymbol}")
                         ConfirmRow("NexWallet Fee", "₹0 / \$0 (Free)")
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        val tInr = draft.totalInr?.let { CurrencyFormatter.formatInr(it) }
+                        val tUsd = draft.totalUsd?.let { CurrencyFormatter.formatUsd(it) }
                         ConfirmRow(
                             "Estimated Total",
-                            "${CurrencyFormatter.formatInr(draft.totalInr)} (${CurrencyFormatter.formatUsd(draft.totalUsd)})"
+                            if (tInr != null && tUsd != null) "$tInr ($tUsd)" else "${CurrencyFormatter.formatCrypto(draft.totalSendAmount, 6)} ${draft.asset.symbol}"
                         )
                     }
                 }
 
-                // Honest safety gate: NEVER claim fake transaction succeeded!
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = NexTheme.colors.warningContainer,
@@ -592,7 +620,7 @@ fun SendScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Transaction broadcasting is disabled in this UI verification build. Real signing and RPC confirmation will be enabled after testnet security audits complete.",
+                            text = "Real blockchain broadcasting is disabled in DEMO/TESTNET mode until security audits and signing tests complete.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -631,7 +659,7 @@ fun SendScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Camera QR scanning will be connected during device hardware integration. For now, paste any valid BTC, ETH, BSC, or TRON recipient address directly.",
+                    text = "Camera QR scanning will be wired during hardware testing. You can paste any valid BTC, ETH, BSC, or TRON address directly.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,12 +60,12 @@ import androidx.compose.ui.unit.sp
 import com.example.core.data.CurrencyFormatter
 import com.example.core.model.CryptoAsset
 import com.example.core.model.MainUiState
-import com.example.core.model.UiDataState
+import com.example.core.model.MarketStatus
 import com.example.ui.components.CoinBadgeIcon
 import com.example.ui.components.DemoTestnetBadge
-import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.NetworkStandardChip
 import com.example.ui.components.NexCard
+import com.example.ui.components.NexWalletLogoMark
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SparklineChart
 import com.example.ui.theme.BrandGradientEnd
@@ -72,6 +74,7 @@ import com.example.ui.theme.BrandGradientStart
 import com.example.ui.theme.NexError
 import com.example.ui.theme.NexSuccess
 import com.example.ui.theme.NexTheme
+import com.example.ui.theme.NexWarning
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,9 +103,9 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Greeting Header
+            // Top Greeting Header with Official NexWallet Logo Mark
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -112,17 +115,11 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(BrandGradientStart, BrandGradientEnd))
-                            ),
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = "Wallet profile avatar",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        NexWalletLogoMark(size = 32.dp)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -133,19 +130,30 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Welcome back • ${uiState.walletLabel}",
+                            text = "NexWallet • ${uiState.walletLabel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh prices",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("home_refresh_button")
+                    ) {
+                        if (uiState.isRefreshingMarket) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh live prices",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { showNotificationsSheet = true },
@@ -169,22 +177,33 @@ fun HomeScreen(
                 }
             }
 
-            // Demo/Testnet status chip
-            if (uiState.isDemoData) {
-                item {
-                    DemoTestnetBadge(label = "Demo / Testnet Balances & Prices • Mainnet Locked")
+            // Explicit Separation Pills: DEMO WALLET vs REAL MARKET PRICE STATUS
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DemoTestnetBadge(label = "DEMO WALLET")
+                    MarketStatusChip(
+                        status = uiState.marketStatus,
+                        onRetry = onRefresh
+                    )
                 }
             }
 
-            // Signature Hero Total Balance Card
+            // Signature Hero Total Balance Card (Reference Layout)
             item {
+                val btcSpark = uiState.marketCoins.firstOrNull { it.symbol == "BTC" }?.sparkline7d.orEmpty()
                 BalanceHeroCard(
                     totalUsd = uiState.totalBalanceUsd,
                     totalInr = uiState.totalBalanceInr,
                     change24hPercent = uiState.portfolio24hChangePercent,
                     isVisible = uiState.isBalanceVisible,
-                    sparkline = uiState.assets.firstOrNull()?.sparkline7d ?: emptyList(),
-                    onToggleVisibility = onToggleBalanceVisibility
+                    sparkline = btcSpark,
+                    marketStatus = uiState.marketStatus,
+                    onToggleVisibility = onToggleBalanceVisibility,
+                    onRetryPrices = onRefresh
                 )
             }
 
@@ -225,51 +244,90 @@ fun HomeScreen(
                 }
             }
 
-            // Crypto Assets Section Header
+            // Real Market Error / Offline Banner (Never fakes prices!)
+            val status = uiState.marketStatus
+            if (status is MarketStatus.Error || status is MarketStatus.Cached) {
+                item {
+                    val message = when (status) {
+                        is MarketStatus.Error -> status.message
+                        is MarketStatus.Cached -> "Offline/delayed: showing cached prices from ${CurrencyFormatter.formatTime(status.updatedAtMs)}."
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (status is MarketStatus.Error) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            NexTheme.colors.warningContainer
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_market_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudOff,
+                                contentDescription = null,
+                                tint = if (status is MarketStatus.Error) NexError else NexWarning,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onRefresh) {
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Crypto Prices Section (matches reference UI)
             item {
                 SectionHeader(
-                    title = "Crypto Assets",
-                    actionLabel = "See All",
+                    title = "Crypto Prices",
+                    actionLabel = "See All >",
                     onActionClick = onNavigateMarket
                 )
             }
 
-            when (val state = uiState.assetsState) {
-                is UiDataState.Loading -> {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
+            items(uiState.marketCoins, key = { "market_${it.id}" }) { coin ->
+                HomeMarketPriceRow(
+                    asset = coin,
+                    onClick = { onNavigateCoinDetail(coin.id) }
+                )
+            }
 
-                is UiDataState.Error -> {
-                    item {
-                        EmptyStatePanel(
-                            icon = Icons.Rounded.Refresh,
-                            title = "Could not load assets",
-                            subtitle = state.message,
-                            actionLabel = "Retry",
-                            onAction = onRefresh
-                        )
-                    }
+            // Demo Wallet Holdings Section (clearly labeled DEMO)
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Your Demo Holdings",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
+                    DemoTestnetBadge(label = "TESTNET")
                 }
+            }
 
-                is UiDataState.Success -> {
-                    val primaryCoins = state.data
-                    items(primaryCoins, key = { it.id }) { asset ->
-                        HomeAssetRow(
-                            asset = asset,
-                            isBalanceVisible = uiState.isBalanceVisible,
-                            onClick = { onNavigateCoinDetail(asset.id) }
-                        )
-                    }
-                }
+            items(uiState.assets, key = { "holding_${it.id}" }) { asset ->
+                HomeDemoHoldingRow(
+                    asset = asset,
+                    isBalanceVisible = uiState.isBalanceVisible,
+                    onClick = { onNavigateCoinDetail(asset.id) }
+                )
             }
         }
     }
@@ -286,7 +344,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Security & Network Status",
+                    text = "Security & Data Status",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -296,7 +354,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "NexWallet is running in Demo / Testnet UI verification mode. Live RPC broadcasting and mainnet transactions are disabled.",
+                        text = "Wallet balances & addresses are DEMO / TESTNET only. Live mainnet broadcasting is disabled.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(14.dp)
@@ -308,7 +366,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Zero service fees on sends: you only ever pay the actual blockchain network fee.",
+                        text = "Public market prices are fetched directly from CoinGecko REST API v3. No wallet keys or recovery phrases are ever transmitted.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(14.dp)
@@ -321,26 +379,61 @@ fun HomeScreen(
 }
 
 @Composable
-private fun BalanceHeroCard(
-    totalUsd: Double,
-    totalInr: Double,
-    change24hPercent: Double,
-    isVisible: Boolean,
-    sparkline: List<Double>,
-    onToggleVisibility: () -> Unit
+fun MarketStatusChip(
+    status: MarketStatus,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val isDark = NexTheme.colors.isDark
-    val isPositive = change24hPercent >= 0
-    val cardBrush = if (isDark) {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF1A2151), Color(0xFF131D42), Color(0xFF162552))
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF6542E8), Color(0xFF4D58ED), Color(0xFF2878F0))
-        )
+    val (label, bg, dotColor) = when (status) {
+        is MarketStatus.Loading -> Triple("Loading prices…", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.primary)
+        is MarketStatus.Live -> Triple("Live • ${CurrencyFormatter.formatTime(status.updatedAtMs)}", NexTheme.colors.successContainer, NexSuccess)
+        is MarketStatus.Cached -> Triple("Cached • ${CurrencyFormatter.formatTime(status.updatedAtMs)}", NexTheme.colors.warningContainer, NexWarning)
+        is MarketStatus.Error -> Triple("Prices Unavailable", MaterialTheme.colorScheme.errorContainer, NexError)
     }
 
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .clickable(enabled = status is MarketStatus.Error || status is MarketStatus.Cached, onClick = onRetry)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = dotColor,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun BalanceHeroCard(
+    totalUsd: Double?,
+    totalInr: Double?,
+    change24hPercent: Double?,
+    isVisible: Boolean,
+    sparkline: List<Double>,
+    marketStatus: MarketStatus,
+    onToggleVisibility: () -> Unit,
+    onRetryPrices: () -> Unit
+) {
+    val isDark = NexTheme.colors.isDark
+    val isPositive = (change24hPercent ?: 0.0) >= 0.0
+    val cardBrush = if (isDark) {
+        Brush.linearGradient(listOf(Color(0xFF1A2151), Color(0xFF131D42), Color(0xFF162552)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFF6542E8), Color(0xFF4D58ED), Color(0xFF2878F0)))
+    }
     val shadowMod = if (!isDark) {
         Modifier.shadow(
             elevation = 16.dp,
@@ -370,9 +463,9 @@ private fun BalanceHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Total Balance",
+                        text = "Total Balance (DEMO)",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.86f)
+                        color = Color.White.copy(alpha = 0.88f)
                     )
                     IconButton(
                         onClick = onToggleVisibility,
@@ -387,50 +480,69 @@ private fun BalanceHeroCard(
                     }
                 }
 
+                val usdText = when {
+                    !isVisible -> "••••••"
+                    totalUsd != null -> CurrencyFormatter.formatUsd(totalUsd)
+                    marketStatus is MarketStatus.Loading -> "Loading…"
+                    else -> "Unavailable"
+                }
                 Text(
-                    text = if (isVisible) CurrencyFormatter.formatUsd(totalUsd) else "••••••",
-                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 31.sp),
+                    text = usdText,
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier.testTag("home_total_balance_usd")
                 )
 
+                val inrText = when {
+                    !isVisible -> "≈ ₹••••••"
+                    totalInr != null -> "≈ ${CurrencyFormatter.formatInr(totalInr)}"
+                    marketStatus is MarketStatus.Loading -> "Fetching CoinGecko rates…"
+                    else -> "Tap refresh to load live value"
+                }
                 Text(
-                    text = if (isVisible) "≈ ${CurrencyFormatter.formatInr(totalInr)}" else "≈ ₹••••••",
+                    text = inrText,
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White.copy(alpha = 0.85f),
-                    maxLines = 1
+                    color = Color.White.copy(alpha = 0.86f),
+                    maxLines = 1,
+                    modifier = if (totalUsd == null && marketStatus !is MarketStatus.Loading) {
+                        Modifier.clickable(onClick = onRetryPrices)
+                    } else Modifier
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (isPositive) NexSuccess.copy(alpha = 0.22f)
-                            else NexError.copy(alpha = 0.24f)
+                if (change24hPercent != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (isPositive) NexSuccess.copy(alpha = 0.24f)
+                                else NexError.copy(alpha = 0.28f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(change24hPercent)} (24h)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(change24hPercent)} (24h)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    }
                 }
             }
 
-            SparklineChart(
-                data = if (sparkline.size >= 2) sparkline else listOf(1.0, 1.2, 1.1, 1.4),
-                isPositive = isPositive,
-                strokeWidth = 2.6.dp,
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(64.dp)
-            )
+            if (sparkline.size >= 2) {
+                SparklineChart(
+                    data = sparkline,
+                    isPositive = isPositive,
+                    strokeWidth = 2.6.dp,
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(64.dp)
+                )
+            }
         }
     }
 }
@@ -476,17 +588,84 @@ private fun QuickActionItem(
 }
 
 @Composable
-fun HomeAssetRow(
+private fun HomeMarketPriceRow(
     asset: CryptoAsset,
-    isBalanceVisible: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
-    val isPositive = asset.change24hPercent >= 0
+    val isPositive = (asset.change24hPercent ?: 0.0) >= 0.0
     val changeColor = if (isPositive) NexSuccess else NexError
 
     NexCard(
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_price_${asset.symbol.lowercase()}"),
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CoinBadgeIcon(symbol = asset.symbol, size = 40.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1.1f)) {
+                Text(
+                    text = asset.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = asset.symbol,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SparklineChart(
+                data = asset.sparkline7d,
+                isPositive = isPositive,
+                strokeWidth = 1.9.dp,
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(28.dp)
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = asset.priceUsd?.let { CurrencyFormatter.formatSmartUsd(it) } ?: "—",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = asset.priceInr?.let { CurrencyFormatter.formatSmartInr(it) } ?: "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = asset.change24hPercent?.let {
+                        "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(it)}"
+                    } ?: "—",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (asset.change24hPercent != null) changeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeDemoHoldingRow(
+    asset: CryptoAsset,
+    isBalanceVisible: Boolean,
+    onClick: () -> Unit
+) {
+    NexCard(
+        modifier = Modifier
             .fillMaxWidth()
             .testTag("home_asset_${asset.id}"),
         onClick = onClick,
@@ -498,73 +677,51 @@ fun HomeAssetRow(
         ) {
             CoinBadgeIcon(
                 symbol = asset.symbol,
-                size = 42.dp,
+                size = 38.dp,
                 network = asset.network,
                 showNetworkBadge = true
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Column(
-                modifier = Modifier.weight(1.25f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = asset.name,
+                        text = asset.symbol,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.Bold
                     )
                     if (asset.tokenStandardLabel != null) {
                         NetworkStandardChip(label = asset.tokenStandardLabel)
                     }
                 }
                 Text(
+                    text = "${asset.network.displayName} • DEMO",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
                     text = if (isBalanceVisible) {
                         "${CurrencyFormatter.formatCrypto(asset.balance, 4)} ${asset.symbol}"
                     } else {
                         "••• ${asset.symbol}"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            SparklineChart(
-                data = asset.sparkline7d,
-                isPositive = isPositive,
-                strokeWidth = 1.8.dp,
-                modifier = Modifier
-                    .width(54.dp)
-                    .height(28.dp)
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = CurrencyFormatter.formatSmartUsd(asset.priceUsd),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = CurrencyFormatter.formatSmartInr(asset.priceInr),
+                    text = if (isBalanceVisible) {
+                        asset.valueInr?.let { "≈ ${CurrencyFormatter.formatInr(it)}" } ?: "Price unavailable"
+                    } else {
+                        "••••"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(asset.change24hPercent)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = changeColor,
-                    fontWeight = FontWeight.SemiBold
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.blockchain.BlockchainAdapterRegistry
 import com.example.core.data.CurrencyFormatter
 import com.example.core.data.DemoTestnetWalletRepository
 import com.example.core.model.BlockchainNetwork
@@ -10,6 +11,7 @@ import com.example.ui.components.QrCodeEncoder
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +42,15 @@ class NexWalletUnitTest {
     }
 
     @Test
+    fun `currency formatter handles compact market metrics`() {
+        assertEquals("\$1.90T", CurrencyFormatter.formatCompactUsd(1_900_000_000_000.0))
+        assertEquals("\$42.50B", CurrencyFormatter.formatCompactUsd(42_500_000_000.0))
+        assertEquals("19.80M BTC", CurrencyFormatter.formatCompactSupply(19_800_000.0, "BTC"))
+        assertEquals("—", CurrencyFormatter.formatCompactUsd(null))
+        assertEquals("—", CurrencyFormatter.formatCompactSupply(null, "BTC"))
+    }
+
+    @Test
     fun `wallet generator produces valid entropy and mnemonic phrase`() {
         val entropy16 = SecureWalletGenerator.generateEntropyBytes(16)
         assertEquals(16, entropy16.size)
@@ -52,25 +63,46 @@ class NexWalletUnitTest {
     @Test
     fun `transaction draft never charges nexwallet service fee`() = runTest {
         val repo = DemoTestnetWalletRepository()
-        val assets = repo.loadAssets()
+        val assets = repo.loadDemoWalletAssets()
         val btc = assets.first { it.id == "btc" }
+        val fee = BlockchainAdapterRegistry().adapterFor(btc.network).estimateNetworkFee(
+            asset = btc,
+            nativeAssetPriceUsd = 90_000.0,
+            nativeAssetPriceInr = 7_600_000.0
+        )
         val draft = TransactionDraft(
             asset = btc,
             recipientAddress = btc.receiveAddress,
             amount = 0.01,
-            networkFeeAmount = btc.networkFeeAssetAmount,
-            networkFeeUsd = btc.networkFeeUsd,
-            networkFeeInr = btc.networkFeeInr
+            networkFeeAmount = fee.feeAmount,
+            networkFeeUsd = fee.feeUsd,
+            networkFeeInr = fee.feeInr
         )
         assertEquals(0.0, draft.serviceFeeAmount, 0.0)
-        assertEquals(0.01 + btc.networkFeeAssetAmount, draft.totalSendAmount, 0.0000001)
+        assertEquals(0.01 + fee.feeAmount, draft.totalSendAmount, 0.0000001)
     }
 
     @Test
-    fun `repository exposes all seven required initial assets`() = runTest {
-        val assets = DemoTestnetWalletRepository().loadAssets()
+    fun `network fee fiat values stay null when live price is unavailable`() = runTest {
+        val assets = DemoTestnetWalletRepository().loadDemoWalletAssets()
+        val btc = assets.first { it.id == "btc" }
+        val fee = BlockchainAdapterRegistry().adapterFor(btc.network).estimateNetworkFee(
+            asset = btc,
+            nativeAssetPriceUsd = null,
+            nativeAssetPriceInr = null
+        )
+        assertNull(fee.feeUsd)
+        assertNull(fee.feeInr)
+        assertTrue(fee.feeAmount > 0.0)
+    }
+
+    @Test
+    fun `repository exposes all seven required initial assets without fake prices`() = runTest {
+        val assets = DemoTestnetWalletRepository().loadDemoWalletAssets()
         val ids = assets.map { it.id }.toSet()
         assertTrue(ids.containsAll(setOf("btc", "eth", "bnb", "trx", "usdt_erc20", "usdt_bep20", "usdt_trc20")))
+        assertTrue(assets.all { it.priceUsd == null && it.priceInr == null && it.change24hPercent == null })
+        assertTrue(assets.all { it.sparkline7d.isEmpty() })
     }
 
     @Test

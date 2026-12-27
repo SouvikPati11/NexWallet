@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,12 +43,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.data.CurrencyFormatter
+import com.example.core.model.ChartState
 import com.example.core.model.ChartTimeframe
 import com.example.core.model.CryptoAsset
+import com.example.core.model.FiatCurrency
+import com.example.core.model.PricePoint
 import com.example.ui.components.CoinBadgeIcon
 import com.example.ui.components.DemoTestnetBadge
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.GradientPrimaryButton
-import com.example.ui.components.InteractivePriceChart
+import com.example.ui.components.InteractiveHistoricalChart
 import com.example.ui.components.NetworkStandardChip
 import com.example.ui.components.NexCard
 import com.example.ui.components.NexTopBar
@@ -54,13 +63,21 @@ import com.example.ui.theme.NexSuccess
 fun CoinDetailScreen(
     asset: CryptoAsset?,
     selectedTimeframe: ChartTimeframe,
+    selectedCurrency: FiatCurrency,
+    chartState: ChartState,
+    onLoadChart: (String) -> Unit,
     onSelectTimeframe: (ChartTimeframe) -> Unit,
+    onSelectCurrency: (FiatCurrency) -> Unit,
     onSend: (String) -> Unit,
     onReceive: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
+
+    LaunchedEffect(asset?.coinGeckoId) {
+        asset?.coinGeckoId?.let(onLoadChart)
+    }
 
     if (asset == null) {
         Box(
@@ -74,38 +91,19 @@ fun CoinDetailScreen(
         return
     }
 
-    val chartPoints = remember(asset.id, selectedTimeframe) {
-        val base = asset.sparkline7d
-        when (selectedTimeframe) {
-            ChartTimeframe.H24 -> base.mapIndexed { i, v -> v * (0.992 + (i % 3) * 0.004) }
-            ChartTimeframe.D7 -> base
-            ChartTimeframe.M1 -> listOf(
-                base.first() * 0.91,
-                base.first() * 0.95,
-                base.first() * 0.93,
-                base[2] * 0.97,
-                base[4] * 0.99,
-                base.last() * 0.985,
-                base.last()
-            )
-            ChartTimeframe.Y1 -> listOf(
-                base.first() * 0.62,
-                base.first() * 0.74,
-                base.first() * 0.69,
-                base[2] * 0.85,
-                base[4] * 0.92,
-                base.last() * 0.96,
-                base.last()
-            )
-        }
-    }
+    var scrubbedPoint by remember(selectedTimeframe, selectedCurrency) { mutableStateOf<PricePoint?>(null) }
 
-    var scrubbedIndex by remember(selectedTimeframe) { mutableStateOf<Int?>(null) }
-    val displayUsd = scrubbedIndex?.let { chartPoints.getOrNull(it) } ?: asset.priceUsd
-    val ratio = if (asset.priceUsd > 0) asset.priceInr / asset.priceUsd else 85.10
-    val displayInr = displayUsd * ratio
-    val isPositive = asset.change24hPercent >= 0
+    val activePrice = scrubbedPoint?.price ?: when (selectedCurrency) {
+        FiatCurrency.USD -> asset.priceUsd
+        FiatCurrency.INR -> asset.priceInr
+    }
+    val secondaryText = when (selectedCurrency) {
+        FiatCurrency.USD -> asset.priceInr?.let { "≈ ${CurrencyFormatter.formatInr(it)}" } ?: "—"
+        FiatCurrency.INR -> asset.priceUsd?.let { "≈ ${CurrencyFormatter.formatSmartUsd(it)}" } ?: "—"
+    }
+    val isPositive = (asset.change24hPercent ?: 0.0) >= 0.0
     val changeColor = if (isPositive) NexSuccess else NexError
+    val isShortRange = selectedTimeframe == ChartTimeframe.D1 || selectedTimeframe == ChartTimeframe.D7
 
     Box(
         modifier = modifier
@@ -160,13 +158,32 @@ fun CoinDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DemoTestnetBadge(label = "Sample Data")
+
+                    // Fiat currency switcher (USD / INR)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FiatCurrency.entries.forEach { curr ->
+                            FilterChip(
+                                selected = selectedCurrency == curr,
+                                onClick = { onSelectCurrency(curr) },
+                                label = { Text(curr.code) },
+                                modifier = Modifier.testTag("chart_currency_${curr.code.lowercase()}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
                 }
 
                 // Price headline
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = CurrencyFormatter.formatSmartUsd(displayUsd),
+                        text = when {
+                            activePrice == null -> "Unavailable"
+                            selectedCurrency == FiatCurrency.INR -> CurrencyFormatter.formatInr(activePrice)
+                            else -> CurrencyFormatter.formatSmartUsd(activePrice)
+                        },
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
@@ -176,42 +193,81 @@ fun CoinDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "≈ ${CurrencyFormatter.formatInr(displayInr)}",
+                            text = scrubbedPoint?.let {
+                                CurrencyFormatter.formatChartDateTime(it.timestampMs, isShortRange)
+                            } ?: secondaryText,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (isPositive) NexSuccess.copy(alpha = 0.14f) else NexError.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(asset.change24hPercent)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = changeColor,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                        if (asset.change24hPercent != null && scrubbedPoint == null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isPositive) NexSuccess.copy(alpha = 0.14f) else NexError.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(asset.change24hPercent)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = changeColor,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Interactive chart card
+                // Real Historical Chart Card
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InteractivePriceChart(
-                            data = chartPoints,
-                            isPositive = isPositive,
+                        when (chartState) {
+                            is ChartState.Idle,
+                            is ChartState.Loading -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(220.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            is ChartState.Empty -> {
+                                EmptyStatePanel(
+                                    icon = Icons.AutoMirrored.Rounded.ShowChart,
+                                    title = "No chart data",
+                                    subtitle = chartState.message,
+                                    actionLabel = "Retry",
+                                    onAction = { onLoadChart(asset.coinGeckoId) }
+                                )
+                            }
+                            is ChartState.Error -> {
+                                EmptyStatePanel(
+                                    icon = Icons.Rounded.CloudOff,
+                                    title = "Chart unavailable",
+                                    subtitle = chartState.message,
+                                    actionLabel = "Retry",
+                                    onAction = { onLoadChart(asset.coinGeckoId) }
+                                )
+                            }
+                            is ChartState.Loaded -> {
+                                InteractiveHistoricalChart(
+                                    points = chartState.points,
+                                    currency = selectedCurrency,
+                                    isShortRange = isShortRange,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onPointSelected = { scrubbedPoint = it }
+                                )
+                            }
+                        }
+
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(190.dp),
-                            onPointSelected = { scrubbedIndex = it }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ChartTimeframe.entries.forEach { tf ->
                                 val selected = selectedTimeframe == tf
@@ -219,6 +275,7 @@ fun CoinDetailScreen(
                                     selected = selected,
                                     onClick = { onSelectTimeframe(tf) },
                                     label = { Text(tf.label) },
+                                    modifier = Modifier.testTag("chart_timeframe_${tf.label.lowercase()}"),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.primary
@@ -258,60 +315,67 @@ fun CoinDetailScreen(
                     }
                 }
 
-                // Your Balance Card
+                // Demo Balance Card
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 text = "Your Balance",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            DemoTestnetBadge(label = "DEMO")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 text = "${CurrencyFormatter.formatCrypto(asset.balance, 6)} ${asset.symbol}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontWeight = FontWeight.Bold
                             )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = CurrencyFormatter.formatUsd(asset.valueUsd),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = CurrencyFormatter.formatInr(asset.valueInr),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = asset.valueUsd?.let { CurrencyFormatter.formatUsd(it) } ?: "—",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = asset.valueInr?.let { CurrencyFormatter.formatInr(it) } ?: "—",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
 
-                // Market Stats Grid
+                // Market Overview Stats
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(16.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Market Overview",
+                            text = "Market Overview (CoinGecko)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold
                         )
-                        StatRow("Market Cap", asset.marketCapUsd)
-                        StatRow("24h Volume", asset.volume24hUsd)
-                        StatRow("Circulating Supply", asset.circulatingSupply)
+                        StatRow("Market Cap", asset.marketCapUsd ?: "—")
+                        StatRow("24h Volume", asset.volume24hUsd ?: "—")
+                        StatRow("Circulating Supply", asset.circulatingSupply ?: "—")
                         StatRow("Derivation Path", asset.network.derivationPath)
                     }
                 }

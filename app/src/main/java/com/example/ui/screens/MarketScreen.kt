@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -39,9 +41,8 @@ import com.example.core.data.CurrencyFormatter
 import com.example.core.model.CryptoAsset
 import com.example.core.model.MainUiState
 import com.example.core.model.MarketFilter
-import com.example.core.model.UiDataState
+import com.example.core.model.MarketStatus
 import com.example.ui.components.CoinBadgeIcon
-import com.example.ui.components.DemoTestnetBadge
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.NexCard
 import com.example.ui.components.SparklineChart
@@ -53,6 +54,7 @@ fun MarketScreen(
     uiState: MainUiState,
     onSearchChange: (String) -> Unit,
     onFilterSelect: (MarketFilter) -> Unit,
+    onRefresh: () -> Unit,
     onCoinClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,14 +77,36 @@ fun MarketScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Market",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (uiState.isDemoData) {
-                        DemoTestnetBadge(label = "Sample Prices")
+                    Column {
+                        Text(
+                            text = "Market",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                        MarketStatusChip(
+                            status = uiState.marketStatus,
+                            onRetry = onRefresh,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("market_refresh_button")
+                    ) {
+                        if (uiState.isRefreshingMarket) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh live market prices",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     }
                 }
             }
@@ -92,7 +116,7 @@ fun MarketScreen(
                 OutlinedTextField(
                     value = uiState.marketSearchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search coins (BTC, ETH, BNB, TRX, USDT)...") },
+                    placeholder = { Text("Search coins...") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -164,51 +188,57 @@ fun MarketScreen(
                 }
             }
 
-            when (uiState.assetsState) {
-                is UiDataState.Loading -> {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 40.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
+            val status = uiState.marketStatus
+            if (status is MarketStatus.Loading && !uiState.hasLiveOrCachedPrices) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
-
-                is UiDataState.Error -> {
+            } else if (status is MarketStatus.Error && !uiState.hasLiveOrCachedPrices) {
+                item {
+                    EmptyStatePanel(
+                        icon = Icons.Rounded.CloudOff,
+                        title = "Live market prices unavailable",
+                        subtitle = status.message,
+                        actionLabel = "Retry",
+                        onAction = onRefresh
+                    )
+                }
+            } else {
+                val coins = uiState.filteredMarketCoins
+                if (coins.isEmpty()) {
                     item {
                         EmptyStatePanel(
                             icon = Icons.Rounded.Search,
-                            title = "Market unavailable",
-                            subtitle = "Unable to load market data right now."
+                            title = "No matching coins",
+                            subtitle = "Try searching for BTC, ETH, BNB, TRX, or USDT.",
+                            actionLabel = "Clear Search",
+                            onAction = { onSearchChange("") }
+                        )
+                    }
+                } else {
+                    items(coins, key = { it.id }) { coin ->
+                        MarketCoinRow(
+                            coin = coin,
+                            onClick = { onCoinClick(coin.id) }
                         )
                     }
                 }
+            }
 
-                is UiDataState.Success -> {
-                    val coins = uiState.filteredMarketCoins
-                    if (coins.isEmpty()) {
-                        item {
-                            EmptyStatePanel(
-                                icon = Icons.Rounded.Search,
-                                title = "No matching coins",
-                                subtitle = "Try searching for BTC, ETH, BNB, TRX, or USDT.",
-                                actionLabel = "Clear Search",
-                                onAction = { onSearchChange("") }
-                            )
-                        }
-                    } else {
-                        items(coins, key = { it.id }) { coin ->
-                            MarketCoinRow(
-                                coin = coin,
-                                onClick = { onCoinClick(coin.id) }
-                            )
-                        }
-                    }
-                }
+            item {
+                Text(
+                    text = "Market data provided by CoinGecko public API v3.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
             }
         }
     }
@@ -219,7 +249,7 @@ private fun MarketCoinRow(
     coin: CryptoAsset,
     onClick: () -> Unit
 ) {
-    val isPositive = coin.change24hPercent >= 0
+    val isPositive = (coin.change24hPercent ?: 0.0) >= 0.0
     val changeColor = if (isPositive) NexSuccess else NexError
     val displayName = if (coin.symbol == "USDT") "Tether" else coin.name
 
@@ -255,20 +285,22 @@ private fun MarketCoinRow(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = CurrencyFormatter.formatSmartUsd(coin.priceUsd),
+                    text = coin.priceUsd?.let { CurrencyFormatter.formatSmartUsd(it) } ?: "—",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = CurrencyFormatter.formatSmartInr(coin.priceInr),
+                    text = coin.priceInr?.let { CurrencyFormatter.formatSmartInr(it) } ?: "—",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(coin.change24hPercent)}",
+                    text = coin.change24hPercent?.let {
+                        "${if (isPositive) "▲" else "▼"} ${CurrencyFormatter.formatPercent(it)}"
+                    } ?: "—",
                     style = MaterialTheme.typography.labelSmall,
-                    color = changeColor,
+                    color = if (coin.change24hPercent != null) changeColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold
                 )
             }

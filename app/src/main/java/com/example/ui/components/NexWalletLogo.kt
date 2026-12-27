@@ -1,24 +1,25 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -27,89 +28,33 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.BrandGradientEnd
 import com.example.ui.theme.BrandGradientMid
 import com.example.ui.theme.BrandGradientStart
+import com.example.ui.theme.NexTheme
 
 /**
- * Sleek geometric gradient ribbon "N" logo mark matching the NexWallet reference identity.
+ * Official NexWallet icon-only logo asset (preserved proportions, transparent background).
  */
 @Composable
 fun NexWalletLogoMark(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp
 ) {
-    Canvas(
-        modifier = modifier
-            .size(size)
-            .semantics { contentDescription = "NexWallet logo" }
-    ) {
-        val w = this.size.width
-        val h = this.size.height
-        val strokeW = w * 0.21f
-
-        val leftX = w * 0.22f
-        val rightX = w * 0.78f
-        val topY = h * 0.20f
-        val bottomY = h * 0.80f
-
-        // Left upward leg
-        drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(BrandGradientStart, Color(0xFF9F67FF)),
-                start = Offset(leftX, bottomY),
-                end = Offset(leftX + w * 0.10f, topY)
-            ),
-            start = Offset(leftX - w * 0.02f, bottomY),
-            end = Offset(leftX + w * 0.10f, topY),
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round
-        )
-
-        // Right upward leg
-        drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(BrandGradientMid, BrandGradientEnd),
-                start = Offset(rightX - w * 0.10f, bottomY),
-                end = Offset(rightX + w * 0.02f, topY)
-            ),
-            start = Offset(rightX - w * 0.10f, bottomY),
-            end = Offset(rightX + w * 0.02f, topY),
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round
-        )
-
-        // Glossy diagonal ribbon sweeping over both legs for 3D depth
-        val diagPath = Path().apply {
-            moveTo(leftX + w * 0.10f, topY)
-            lineTo(rightX - w * 0.10f, bottomY)
-        }
-        drawPath(
-            path = diagPath,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFA78BFA), BrandGradientMid, Color(0xFF3B82F6)),
-                start = Offset(leftX, topY),
-                end = Offset(rightX, bottomY)
-            ),
-            style = Stroke(width = strokeW * 1.02f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-
-        // Subtle specular highlight along top edge of diagonal ribbon
-        drawLine(
-            color = Color.White.copy(alpha = 0.28f),
-            start = Offset(leftX + w * 0.13f, topY + h * 0.02f),
-            end = Offset(rightX - w * 0.14f, bottomY - h * 0.12f),
-            strokeWidth = strokeW * 0.14f,
-            cap = StrokeCap.Round
-        )
-    }
+    Image(
+        painter = painterResource(id = R.drawable.nexwallet_logo_mark),
+        contentDescription = "NexWallet logo",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
 }
 
 @Composable
 fun NexWalletWordmark(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 34.sp,
-    lightOnDark: Boolean = false,
+    lightOnDark: Boolean = NexTheme.colors.isDark,
     showTagline: Boolean = true,
     taglineColor: Color? = null
 ) {
@@ -120,7 +65,7 @@ fun NexWalletWordmark(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = buildAnnotatedString {
@@ -144,34 +89,67 @@ fun NexWalletWordmark(
             )
         )
         if (showTagline) {
-            Text(
-                text = "Your Crypto. Your Control.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = secondaryColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(1.dp)
+                        .background(secondaryColor.copy(alpha = 0.55f))
+                )
+                Text(
+                    text = "Your Crypto. Your Control.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryColor
+                )
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(1.dp)
+                        .background(secondaryColor.copy(alpha = 0.55f))
+                )
+            }
         }
     }
 }
 
+/**
+ * Full official NexWallet brand lockup.
+ * - Light Theme: uses the exact supplied full logo asset (nexwallet_logo_full.png) preserving 900:700 aspect ratio.
+ * - Dark Theme: pairs the supplied transparent icon-only mark (nexwallet_logo_mark.png) with high-contrast white/gradient text.
+ */
 @Composable
 fun NexWalletBrandLockup(
     modifier: Modifier = Modifier,
-    logoSize: Dp = 84.dp,
-    fontSize: TextUnit = 36.sp,
-    lightOnDark: Boolean = false,
+    logoSize: Dp = 96.dp,
+    fontSize: TextUnit = 34.sp,
+    lightOnDark: Boolean = NexTheme.colors.isDark,
     showTagline: Boolean = true
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        NexWalletLogoMark(size = logoSize)
-        NexWalletWordmark(
-            fontSize = fontSize,
-            lightOnDark = lightOnDark,
-            showTagline = showTagline
+    if (!lightOnDark && showTagline) {
+        Image(
+            painter = painterResource(id = R.drawable.nexwallet_logo_full),
+            contentDescription = "NexWallet — Your Crypto. Your Control.",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+                .width((logoSize.value * 2.35f).dp.coerceIn(170.dp, 260.dp))
+                .aspectRatio(900f / 700f)
         )
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            NexWalletLogoMark(size = logoSize)
+            NexWalletWordmark(
+                fontSize = fontSize,
+                lightOnDark = lightOnDark,
+                showTagline = showTagline
+            )
+        }
     }
 }
 
@@ -184,7 +162,7 @@ fun NexWalletMiniHeaderBrand(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        NexWalletLogoMark(size = 28.dp)
+        NexWalletLogoMark(size = 32.dp)
         Text(
             text = buildAnnotatedString {
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)) {

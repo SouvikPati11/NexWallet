@@ -55,9 +55,6 @@ enum class BlockchainNetwork(
     )
 }
 
-/**
- * Registry of planned future networks to keep architecture extensible without dead-end UI.
- */
 data class PlannedNetwork(
     val name: String,
     val symbol: String,
@@ -70,33 +67,63 @@ val PlannedFutureNetworks = listOf(
     PlannedNetwork("Polygon", "POL", "ERC20", "Planned")
 )
 
+enum class FiatCurrency(val code: String, val symbol: String, val apiParam: String) {
+    USD("USD", "\$", "usd"),
+    INR("INR", "₹", "inr")
+}
+
+@Immutable
+data class PricePoint(
+    val timestampMs: Long,
+    val price: Double
+)
+
+@Immutable
+data class MarketPriceQuote(
+    val coinGeckoId: String,
+    val name: String,
+    val symbol: String,
+    val priceUsd: Double,
+    val priceInr: Double,
+    val change24hPercent: Double,
+    val marketCapUsd: Double?,
+    val volume24hUsd: Double?,
+    val circulatingSupply: Double?,
+    val sparkline7d: List<Double> = emptyList()
+)
+
+/**
+ * Crypto asset combining:
+ * - DEMO/TESTNET wallet balance & address metadata (clearly labeled DEMO in UI).
+ * - Public real-time market price data from CoinGecko (nullable when unavailable so fake prices are never substituted).
+ */
 @Immutable
 data class CryptoAsset(
     val id: String,
+    val coinGeckoId: String,
     val symbol: String,
     val displaySymbol: String,
     val name: String,
     val network: BlockchainNetwork,
     val tokenStandardLabel: String?,
     val decimals: Int,
-    val priceUsd: Double,
-    val priceInr: Double,
-    val change24hPercent: Double,
-    val balance: Double,
+    val priceUsd: Double?,
+    val priceInr: Double?,
+    val change24hPercent: Double?,
+    val balance: Double, // DEMO / TESTNET balance
     val receiveAddress: String,
     val networkFeeAssetAmount: Double,
     val networkFeeSymbol: String,
-    val networkFeeUsd: Double,
-    val networkFeeInr: Double,
-    val sparkline7d: List<Double>,
-    val marketCapUsd: String,
-    val volume24hUsd: String,
-    val circulatingSupply: String,
+    val sparkline7d: List<Double> = emptyList(),
+    val marketCapUsd: String? = null,
+    val volume24hUsd: String? = null,
+    val circulatingSupply: String? = null,
     val description: String,
     val isStablecoin: Boolean = false
 ) {
-    val valueUsd: Double get() = balance * priceUsd
-    val valueInr: Double get() = balance * priceInr
+    val hasMarketPrice: Boolean get() = priceUsd != null && priceInr != null
+    val valueUsd: Double? get() = priceUsd?.let { balance * it }
+    val valueInr: Double? get() = priceInr?.let { balance * it }
     val fullNameWithStandard: String
         get() = if (tokenStandardLabel != null) "$name ($tokenStandardLabel)" else name
 }
@@ -107,11 +134,12 @@ enum class MarketFilter(val label: String) {
     TOP_LOSERS("Top Losers")
 }
 
-enum class ChartTimeframe(val label: String) {
-    H24("24H"),
-    D7("7D"),
-    M1("1M"),
-    Y1("1Y")
+enum class ChartTimeframe(val label: String, val coinGeckoDays: String) {
+    D1("1D", "1"),
+    D7("7D", "7"),
+    M1("1M", "30"),
+    Y1("1Y", "365"),
+    ALL("ALL", "max")
 }
 
 enum class NetworkEnvironment(val label: String, val description: String) {
@@ -125,14 +153,16 @@ data class TransactionDraft(
     val recipientAddress: String,
     val amount: Double,
     val networkFeeAmount: Double,
-    val networkFeeUsd: Double,
-    val networkFeeInr: Double
+    val networkFeeUsd: Double?,
+    val networkFeeInr: Double?
 ) {
-    val serviceFeeAmount: Double = 0.0 // IMPORTANT: NexWallet NEVER charges an extra service fee
+    val serviceFeeAmount: Double = 0.0 // NexWallet NEVER charges an extra service fee
     val isNativeFeeAsset: Boolean get() = asset.networkFeeSymbol == asset.symbol
     val totalSendAmount: Double get() = if (isNativeFeeAsset) amount + networkFeeAmount else amount
-    val amountUsd: Double get() = amount * asset.priceUsd
-    val amountInr: Double get() = amount * asset.priceInr
-    val totalUsd: Double get() = amountUsd + networkFeeUsd
-    val totalInr: Double get() = amountInr + networkFeeInr
+    val amountUsd: Double? get() = asset.priceUsd?.let { amount * it }
+    val amountInr: Double? get() = asset.priceInr?.let { amount * it }
+    val totalUsd: Double?
+        get() = if (amountUsd != null && networkFeeUsd != null) amountUsd!! + networkFeeUsd else amountUsd
+    val totalInr: Double?
+        get() = if (amountInr != null && networkFeeInr != null) amountInr!! + networkFeeInr else amountInr
 }

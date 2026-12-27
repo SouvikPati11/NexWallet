@@ -6,8 +6,8 @@ import com.example.core.model.CryptoAsset
 data class NetworkFeeEstimate(
     val feeAmount: Double,
     val feeSymbol: String,
-    val feeUsd: Double,
-    val feeInr: Double,
+    val feeUsd: Double?,
+    val feeInr: Double?,
     val estimatedConfirmation: String,
     val serviceFeeUsd: Double = 0.0 // NexWallet always charges zero service fee on sends
 )
@@ -18,56 +18,60 @@ data class NetworkFeeEstimate(
  */
 interface ChainAdapter {
     val network: BlockchainNetwork
-    fun estimateNetworkFee(asset: CryptoAsset): NetworkFeeEstimate
+    fun estimateNetworkFee(asset: CryptoAsset, nativeAssetPriceUsd: Double?, nativeAssetPriceInr: Double?): NetworkFeeEstimate
     fun explorerUrl(address: String): String
     fun isMainnetBroadcastingEnabled(): Boolean = false
 }
 
 class BitcoinChainAdapter : ChainAdapter {
     override val network = BlockchainNetwork.BITCOIN
-    override fun estimateNetworkFee(asset: CryptoAsset) = NetworkFeeEstimate(
-        feeAmount = asset.networkFeeAssetAmount,
-        feeSymbol = asset.networkFeeSymbol,
-        feeUsd = asset.networkFeeUsd,
-        feeInr = asset.networkFeeInr,
-        estimatedConfirmation = "~10–20 min"
-    )
+    override fun estimateNetworkFee(asset: CryptoAsset, nativeAssetPriceUsd: Double?, nativeAssetPriceInr: Double?) =
+        NetworkFeeEstimate(
+            feeAmount = asset.networkFeeAssetAmount,
+            feeSymbol = asset.networkFeeSymbol,
+            feeUsd = nativeAssetPriceUsd?.let { asset.networkFeeAssetAmount * it },
+            feeInr = nativeAssetPriceInr?.let { asset.networkFeeAssetAmount * it },
+            estimatedConfirmation = "~10–20 min"
+        )
     override fun explorerUrl(address: String) = "https://mempool.space/testnet4/address/$address"
 }
 
 class EthereumChainAdapter : ChainAdapter {
     override val network = BlockchainNetwork.ETHEREUM
-    override fun estimateNetworkFee(asset: CryptoAsset) = NetworkFeeEstimate(
-        feeAmount = asset.networkFeeAssetAmount,
-        feeSymbol = asset.networkFeeSymbol,
-        feeUsd = asset.networkFeeUsd,
-        feeInr = asset.networkFeeInr,
-        estimatedConfirmation = "~15–45 sec"
-    )
+    override fun estimateNetworkFee(asset: CryptoAsset, nativeAssetPriceUsd: Double?, nativeAssetPriceInr: Double?) =
+        NetworkFeeEstimate(
+            feeAmount = asset.networkFeeAssetAmount,
+            feeSymbol = asset.networkFeeSymbol,
+            feeUsd = nativeAssetPriceUsd?.let { asset.networkFeeAssetAmount * it },
+            feeInr = nativeAssetPriceInr?.let { asset.networkFeeAssetAmount * it },
+            estimatedConfirmation = "~15–45 sec"
+        )
     override fun explorerUrl(address: String) = "https://sepolia.etherscan.io/address/$address"
 }
 
 class BscChainAdapter : ChainAdapter {
     override val network = BlockchainNetwork.BNB_SMART_CHAIN
-    override fun estimateNetworkFee(asset: CryptoAsset) = NetworkFeeEstimate(
-        feeAmount = asset.networkFeeAssetAmount,
-        feeSymbol = asset.networkFeeSymbol,
-        feeUsd = asset.networkFeeUsd,
-        feeInr = asset.networkFeeInr,
-        estimatedConfirmation = "~3–6 sec"
-    )
+    override fun estimateNetworkFee(asset: CryptoAsset, nativeAssetPriceUsd: Double?, nativeAssetPriceInr: Double?) =
+        NetworkFeeEstimate(
+            feeAmount = asset.networkFeeAssetAmount,
+            feeSymbol = asset.networkFeeSymbol,
+            feeUsd = nativeAssetPriceUsd?.let { asset.networkFeeAssetAmount * it },
+            feeInr = nativeAssetPriceInr?.let { asset.networkFeeAssetAmount * it },
+            estimatedConfirmation = "~3–6 sec"
+        )
     override fun explorerUrl(address: String) = "https://testnet.bscscan.com/address/$address"
 }
 
 class TronChainAdapter : ChainAdapter {
     override val network = BlockchainNetwork.TRON
-    override fun estimateNetworkFee(asset: CryptoAsset) = NetworkFeeEstimate(
-        feeAmount = asset.networkFeeAssetAmount,
-        feeSymbol = asset.networkFeeSymbol,
-        feeUsd = asset.networkFeeUsd,
-        feeInr = asset.networkFeeInr,
-        estimatedConfirmation = "~3 sec"
-    )
+    override fun estimateNetworkFee(asset: CryptoAsset, nativeAssetPriceUsd: Double?, nativeAssetPriceInr: Double?) =
+        NetworkFeeEstimate(
+            feeAmount = asset.networkFeeAssetAmount,
+            feeSymbol = asset.networkFeeSymbol,
+            feeUsd = nativeAssetPriceUsd?.let { asset.networkFeeAssetAmount * it },
+            feeInr = nativeAssetPriceInr?.let { asset.networkFeeAssetAmount * it },
+            estimatedConfirmation = "~3 sec"
+        )
     override fun explorerUrl(address: String) = "https://shasta.tronscan.org/#/address/$address"
 }
 

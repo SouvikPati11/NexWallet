@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.GradientPrimaryButton
+import com.example.ui.components.NexWalletMiniHeaderBrand
 import com.example.ui.components.OnboardingKeysArt
 import com.example.ui.components.OnboardingMarketArt
 import com.example.ui.components.OnboardingSecurityArt
@@ -99,8 +100,10 @@ fun OnboardingScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                NexWalletMiniHeaderBrand()
                 TextButton(
                     onClick = onFinished,
                     modifier = Modifier.testTag("onboarding_skip_top_button")

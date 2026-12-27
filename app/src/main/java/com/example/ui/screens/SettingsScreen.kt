@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,12 +55,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.model.BlockchainNetwork
 import com.example.core.model.MainUiState
 import com.example.core.model.PlannedFutureNetworks
+import com.example.core.security.BiometricAvailability
 import com.example.ui.components.NexCard
-import com.example.ui.components.NexWalletLogoMark
+import com.example.ui.components.NexWalletBrandLockup
 import com.example.ui.theme.NexError
 import com.example.ui.theme.NexSuccess
 import com.example.ui.theme.NexTheme
@@ -73,7 +75,7 @@ import com.example.ui.theme.ThemeMode
 fun SettingsScreen(
     uiState: MainUiState,
     onSelectTheme: (ThemeMode) -> Unit,
-    onToggleBiometric: (Boolean) -> Unit,
+    onRequestToggleBiometric: (Boolean) -> Unit,
     onOpenWalletSetup: () -> Unit,
     onResetWalletDemo: () -> Unit,
     modifier: Modifier = Modifier
@@ -82,6 +84,13 @@ fun SettingsScreen(
     var showBackupSheet by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+
+    val bioStatusText = when (val bio = uiState.biometricAvailability) {
+        is BiometricAvailability.Available ->
+            if (uiState.biometricLockEnabled) "Enabled • Locks when app enters background"
+            else "Available • Tap to protect with biometrics/PIN"
+        is BiometricAvailability.Unavailable -> bio.reason
+    }
 
     Box(
         modifier = modifier
@@ -127,7 +136,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Light theme is the default. Selection is saved across restarts.",
+                                text = "Light theme is the default. Saved across restarts.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -179,7 +188,14 @@ fun SettingsScreen(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SettingsIconBadge(Icons.Rounded.Fingerprint, MaterialTheme.colorScheme.primary)
+                        SettingsIconBadge(
+                            icon = Icons.Rounded.Fingerprint,
+                            tint = if (uiState.biometricAvailability is BiometricAvailability.Available) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -189,14 +205,18 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Preference saved for BiometricPrompt integration",
+                                text = bioStatusText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (uiState.biometricAvailability is BiometricAvailability.Unavailable) {
+                                    NexWarning
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                         Switch(
                             checked = uiState.biometricLockEnabled,
-                            onCheckedChange = onToggleBiometric,
+                            onCheckedChange = onRequestToggleBiometric,
                             colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.testTag("settings_biometric_switch")
                         )
@@ -230,7 +250,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.AccountBalanceWallet,
                         iconTint = MaterialTheme.colorScheme.secondary,
                         title = uiState.walletLabel,
-                        subtitle = "Create or import another wallet",
+                        subtitle = "Create or import another wallet (DEMO / TESTNET)",
                         onClick = onOpenWalletSetup,
                         testTag = "settings_wallet_setup_item"
                     )
@@ -254,7 +274,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Lock,
                         iconTint = NexError,
                         title = "Reset Local Session",
-                        subtitle = "Clear local preview state and return to setup",
+                        subtitle = "Clear local demo state and return to setup",
                         onClick = { showResetConfirm = true },
                         testTag = "settings_reset_item"
                     )
@@ -401,7 +421,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "• Private keys & recovery phrases are NEVER sent to any server.\n• Secrets are NEVER logged or included in cloud backups (allowBackup=false).\n• Local vault uses AES-256-GCM wrapped by Android Keystore.\n• Zero NexWallet service fee is charged on crypto sends.",
+                    text = "• Private keys & recovery phrases are NEVER sent to any server.\n• Secrets are NEVER logged or included in cloud backups (allowBackup=false).\n• Local vault uses AES-256-GCM wrapped by Android Keystore.\n• Biometric lock uses real AndroidX BiometricPrompt + OS device credential fallback.\n• Zero NexWallet service fee is charged on crypto sends.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -420,24 +440,19 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NexWalletLogoMark(size = 64.dp)
-                Text(
-                    text = "NexWallet",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold
+                NexWalletBrandLockup(
+                    logoSize = 84.dp,
+                    fontSize = 30.sp,
+                    lightOnDark = NexTheme.colors.isDark,
+                    showTagline = true
                 )
                 Text(
-                    text = "Your Crypto. Your Control.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Version 1.0 • Native Android (Jetpack Compose, Material 3, MVVM)\nSupports BTC, ETH, BNB, TRX, USDT (ERC20 / BEP20 / TRC20).",
+                    text = "Version 1.0 • Native Android (Jetpack Compose, Material 3, MVVM)\nSupports BTC, ETH, BNB, TRX, USDT (ERC20 / BEP20 / TRC20).\nLive public market data powered by CoinGecko REST API v3.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(14.dp))
             }

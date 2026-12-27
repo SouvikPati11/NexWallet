@@ -47,6 +47,7 @@ import java.util.Locale
 fun PortfolioScreen(
     uiState: MainUiState,
     onAssetClick: (String) -> Unit,
+    onRefreshPrices: () -> Unit,
     onNavigateMarket: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -54,7 +55,7 @@ fun PortfolioScreen(
     val totalInr = uiState.totalBalanceInr
 
     val slices = remember(uiState.assets, totalUsd) {
-        if (totalUsd <= 0.0) emptyList()
+        if (totalUsd == null || totalUsd <= 0.0) emptyList()
         else {
             val grouped = uiState.assets.groupBy { it.symbol }
             val order = listOf(
@@ -65,7 +66,7 @@ fun PortfolioScreen(
                 "TRX" to CoinTronRed
             )
             order.mapNotNull { (symbol, color) ->
-                val sum = grouped[symbol]?.sumOf { it.valueUsd } ?: 0.0
+                val sum = grouped[symbol]?.sumOf { it.valueUsd ?: 0.0 } ?: 0.0
                 if (sum <= 0.0) null
                 else AllocationSlice(
                     label = symbol,
@@ -90,24 +91,21 @@ fun PortfolioScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Portfolio",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
                     )
-                    if (uiState.isDemoData) {
-                        DemoTestnetBadge(label = "Demo Allocation")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DemoTestnetBadge(label = "DEMO BALANCES")
+                        MarketStatusChip(status = uiState.marketStatus, onRetry = onRefreshPrices)
                     }
                 }
             }
 
-            // Donut Chart & Summary Card matching reference design
+            // Donut Chart & Summary Card matching reference UI
             item {
                 NexCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -145,47 +143,63 @@ fun PortfolioScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = if (uiState.isBalanceVisible) CurrencyFormatter.formatUsd(totalUsd) else "••••••",
+                                text = when {
+                                    !uiState.isBalanceVisible -> "••••••"
+                                    totalUsd != null -> CurrencyFormatter.formatUsd(totalUsd)
+                                    else -> "Price N/A"
+                                },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (uiState.isBalanceVisible) "≈ ${CurrencyFormatter.formatInr(totalInr)}" else "≈ ₹••••••",
+                                text = when {
+                                    !uiState.isBalanceVisible -> "≈ ₹••••••"
+                                    totalInr != null -> "≈ ${CurrencyFormatter.formatInr(totalInr)}"
+                                    else -> "Refresh for live value"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Spacer(modifier = Modifier.size(4.dp))
 
-                            slices.forEach { slice ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                            if (slices.isEmpty()) {
+                                Text(
+                                    text = "Allocation appears when live CoinGecko prices load.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                slices.forEach { slice ->
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(9.dp)
-                                                .clip(CircleShape)
-                                                .background(slice.color)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(slice.color)
+                                            )
+                                            Text(
+                                                text = slice.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                        }
                                         Text(
-                                            text = slice.label,
+                                            text = "${String.format(Locale.US, "%.1f", slice.percentage)}%",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
-                                    Text(
-                                        text = "${String.format(Locale.US, "%.1f", slice.percentage)}%",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
                                 }
                             }
                         }
@@ -195,8 +209,8 @@ fun PortfolioScreen(
 
             item {
                 SectionHeader(
-                    title = "Your Assets",
-                    actionLabel = "Market",
+                    title = "Your Assets (DEMO)",
+                    actionLabel = "Market >",
                     onActionClick = onNavigateMarket
                 )
             }
@@ -271,7 +285,9 @@ private fun PortfolioAssetCard(
                 )
                 Text(
                     text = if (isBalanceVisible) {
-                        "${CurrencyFormatter.formatUsd(asset.valueUsd)} • ${CurrencyFormatter.formatInr(asset.valueInr)}"
+                        val u = asset.valueUsd?.let { CurrencyFormatter.formatUsd(it) }
+                        val r = asset.valueInr?.let { CurrencyFormatter.formatInr(it) }
+                        if (u != null && r != null) "$u • $r" else "Price unavailable"
                     } else {
                         "••••"
                     },

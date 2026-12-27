@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.ThemeMode
@@ -23,6 +24,8 @@ interface UserPreferencesStore {
     val walletLabel: Flow<String>
     val biometricLockEnabled: Flow<Boolean>
     val encryptedVaultPayload: Flow<String?>
+    val cachedMarketJson: Flow<String?>
+    val cachedMarketTimestampMs: Flow<Long>
 
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setOnboardingCompleted(completed: Boolean)
@@ -30,11 +33,12 @@ interface UserPreferencesStore {
     suspend fun setBalanceVisible(visible: Boolean)
     suspend fun setBiometricLockEnabled(enabled: Boolean)
     suspend fun saveEncryptedVaultPayload(payload: String?)
+    suspend fun saveMarketCache(json: String, timestampMs: Long)
 }
 
 /**
  * DataStore-backed local preferences.
- * Strictly stores ONLY non-sensitive UI preferences and AES-256-GCM encrypted vault ciphertext.
+ * Strictly stores non-sensitive UI preferences, cached public market prices, and AES-256-GCM vault ciphertext.
  * First launch ALWAYS defaults to ThemeMode.LIGHT.
  */
 class ThemePreferencesRepository(private val context: Context) : UserPreferencesStore {
@@ -47,6 +51,8 @@ class ThemePreferencesRepository(private val context: Context) : UserPreferences
         val WALLET_LABEL = stringPreferencesKey("wallet_label")
         val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_enabled")
         val ENCRYPTED_VAULT = stringPreferencesKey("encrypted_vault_ciphertext")
+        val CACHED_MARKET_JSON = stringPreferencesKey("cached_market_json")
+        val CACHED_MARKET_TS = longPreferencesKey("cached_market_timestamp_ms")
     }
 
     override val themeMode: Flow<ThemeMode> = context.nexPreferencesDataStore.data.map { prefs ->
@@ -81,6 +87,14 @@ class ThemePreferencesRepository(private val context: Context) : UserPreferences
         prefs[Keys.ENCRYPTED_VAULT]
     }
 
+    override val cachedMarketJson: Flow<String?> = context.nexPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.CACHED_MARKET_JSON]
+    }
+
+    override val cachedMarketTimestampMs: Flow<Long> = context.nexPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.CACHED_MARKET_TS] ?: 0L
+    }
+
     override suspend fun setThemeMode(mode: ThemeMode) {
         context.nexPreferencesDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -111,6 +125,13 @@ class ThemePreferencesRepository(private val context: Context) : UserPreferences
             } else {
                 it[Keys.ENCRYPTED_VAULT] = payload
             }
+        }
+    }
+
+    override suspend fun saveMarketCache(json: String, timestampMs: Long) {
+        context.nexPreferencesDataStore.edit {
+            it[Keys.CACHED_MARKET_JSON] = json
+            it[Keys.CACHED_MARKET_TS] = timestampMs
         }
     }
 }

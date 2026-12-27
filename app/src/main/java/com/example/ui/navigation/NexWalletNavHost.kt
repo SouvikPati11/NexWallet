@@ -44,6 +44,7 @@ import androidx.navigation.navArgument
 import com.example.ui.components.GradientPrimaryButton
 import com.example.ui.components.NexBottomNavBar
 import com.example.ui.components.NexNavigationRail
+import com.example.ui.screens.BiometricLockScreen
 import com.example.ui.screens.CoinDetailScreen
 import com.example.ui.screens.CreateWalletFlowScreen
 import com.example.ui.screens.HomeScreen
@@ -62,6 +63,8 @@ import com.example.viewmodel.NexWalletViewModel
 @Composable
 fun NexWalletApp(
     viewModel: NexWalletViewModel,
+    onUnlockBiometrics: () -> Unit = {},
+    onRequestToggleBiometric: (Boolean) -> Unit = viewModel::setBiometricLockEnabled,
     navController: NavHostController = rememberNavController()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -193,7 +196,7 @@ fun NexWalletApp(
                     HomeScreen(
                         uiState = uiState,
                         onToggleBalanceVisibility = viewModel::toggleBalanceVisibility,
-                        onRefresh = viewModel::refreshAssets,
+                        onRefresh = { viewModel.refreshMarketPrices(isManual = true) },
                         onNavigateSend = { assetId ->
                             if (assetId != null) viewModel.selectSendAsset(assetId)
                             navController.navigate(Routes.SEND)
@@ -220,6 +223,7 @@ fun NexWalletApp(
                         uiState = uiState,
                         onSearchChange = viewModel::updateMarketSearch,
                         onFilterSelect = viewModel::setMarketFilter,
+                        onRefresh = { viewModel.refreshMarketPrices(isManual = true) },
                         onCoinClick = { id -> navController.navigate(Routes.coinDetail(id)) }
                     )
                 }
@@ -228,6 +232,7 @@ fun NexWalletApp(
                     PortfolioScreen(
                         uiState = uiState,
                         onAssetClick = { id -> navController.navigate(Routes.coinDetail(id)) },
+                        onRefreshPrices = { viewModel.refreshMarketPrices(isManual = true) },
                         onNavigateMarket = { navigateTopLevel(Routes.MARKET) }
                     )
                 }
@@ -236,7 +241,7 @@ fun NexWalletApp(
                     SettingsScreen(
                         uiState = uiState,
                         onSelectTheme = viewModel::setThemeMode,
-                        onToggleBiometric = viewModel::setBiometricLockEnabled,
+                        onRequestToggleBiometric = onRequestToggleBiometric,
                         onOpenWalletSetup = { navController.navigate(Routes.WALLET_SETUP) },
                         onResetWalletDemo = {
                             viewModel.resetWalletDemo()
@@ -251,6 +256,7 @@ fun NexWalletApp(
                     SendScreen(
                         assets = uiState.assets,
                         selectedAssetId = uiState.selectedSendAssetId,
+                        estimateFee = viewModel::estimateFee,
                         onSelectAsset = viewModel::selectSendAsset,
                         onValidateDraft = viewModel::validateAndBuildTransactionDraft,
                         onBack = { navController.popBackStack() }
@@ -275,7 +281,11 @@ fun NexWalletApp(
                     CoinDetailScreen(
                         asset = asset,
                         selectedTimeframe = uiState.selectedChartTimeframe,
+                        selectedCurrency = uiState.selectedChartCurrency,
+                        chartState = uiState.chartState,
+                        onLoadChart = { coinGeckoId -> viewModel.loadChartForAsset(coinGeckoId) },
                         onSelectTimeframe = viewModel::setChartTimeframe,
+                        onSelectCurrency = viewModel::setChartCurrency,
                         onSend = { id ->
                             viewModel.selectSendAsset(id)
                             navController.navigate(Routes.SEND)
@@ -330,6 +340,14 @@ fun NexWalletApp(
                 }
                 navContent(mod)
             }
+        }
+
+        if (uiState.isAppLocked) {
+            BiometricLockScreen(
+                errorMessage = uiState.lockAuthError,
+                onUnlockClick = onUnlockBiometrics,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 
