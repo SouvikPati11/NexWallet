@@ -1,0 +1,6 @@
+{
+  "name": "NexWallet",
+  "description": "Non-custodial multi-chain cryptocurrency wallet with Light, Dark, and System themes, live market tracking, portfolio analytics, send/receive flows, and Android Keystore security.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
