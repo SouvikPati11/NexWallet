@@ -50,7 +50,7 @@ private class FakeUserPreferencesStore : UserPreferencesStore {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-420dpi")
+@Config(sdk = [35], qualifiers = "w411dp-h915dp-420dpi")
 class ExampleRobolectricTest {
 
     @get:Rule

@@ -21,14 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -320,8 +320,8 @@ val NexBottomDestinations = listOf(
     BottomNavDestination(
         route = "market",
         label = "Market",
-        selectedIcon = Icons.Rounded.ShowChart,
-        unselectedIcon = Icons.Outlined.ShowChart,
+        selectedIcon = Icons.AutoMirrored.Rounded.ShowChart,
+        unselectedIcon = Icons.AutoMirrored.Outlined.ShowChart,
         testTag = "nav_market"
     ),
     BottomNavDestination(
